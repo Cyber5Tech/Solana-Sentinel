@@ -1,0 +1,45 @@
+{
+  "source": "Phase 8.2 saved Mainnet validation artifacts",
+  "network": "mainnet-beta",
+  "tokens": [
+    {
+      "name": "Wrapped SOL",
+      "mint_address": "So11111111111111111111111111111111111111112",
+      "observed_at": "2026-12-08T22:03:07.753638Z",
+      "volume_24h_usd": "2275277109.3928",
+      "liquidity_usd": "16053419953.63772683072663818909146214923039750390466908437571734398962154265284164802699941829320613402714115348910257493129150644",
+      "last_trade_at": null,
+      "historical_baseline_available": false,
+      "old_rule": {
+        "version": "1.1.0",
+        "status": "alert"
+      }
+    },
+    {
+      "name": "USD Coin",
+      "mint_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "observed_at": "2026-12-08T22:03:21.225171Z",
+      "volume_24h_usd": "525596446.796811",
+      "liquidity_usd": "299094268.895782589513663196491377247111451001319012106036709316509389940406741322131629995744480864987494039684",
+      "last_trade_at": null,
+      "historical_baseline_available": false,
+      "old_rule": {
+        "version": "1.1.0",
+        "status": "alert"
+      }
+    },
+    {
+      "name": "PayPal USD",
+      "mint_address": "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
+      "observed_at": "2026-12-08T22:03:32.173224Z",
+      "volume_24h_usd": "9257009.8451515",
+      "liquidity_usd": "15525990.3262816714918750004712136367594032180377674934966887999145196767883707704142901821226420219486888706275",
+      "last_trade_at": null,
+      "historical_baseline_available": false,
+      "old_rule": {
+        "version": "1.1.0",
+        "status": "alert"
+      }
+    }
+  ]
+}

@@ -13,7 +13,11 @@ Sentinel is the AI investigation engine.
 - backend/watchtower/: Monitoring and anomaly detection.
 - backend/sentinel/: AI investigation engine.
 - backend/detection/: Threat detection rules.
-- backend/agents/: AI agent orchestration.
+- backend/security/: Backend authentication, session, rate-limit and request-safety controls.
+- backend/demo/: Read-only guided demo aggregation.
+- backend/threat_intelligence/: Provider-neutral external intelligence adapters and normalization.
+- backend/storage/: SQLite persistence and schema management.
+- backend/watchlists/: Persistent watchlists and scan orchestration.
 - backend/api/: API endpoints.
 
 ## Development Rules

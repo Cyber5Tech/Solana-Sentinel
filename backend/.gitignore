@@ -1,0 +1,25 @@
+# Local backend environment files
+.env
+.env.*
+!.env.example
+
+# Python virtual environments and bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Python tooling caches and coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local persistent databases
+data/*.db
+data/*.db-*
+data/*.sqlite
+data/*.sqlite3

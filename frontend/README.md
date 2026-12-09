@@ -1,36 +1,74 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Solana Sentinel Frontend
 
-## Getting Started
+This Next.js 16 and React 19 application is the operator interface for Solana
+Sentinel. It presents Watchtower observations, detection evaluations, alert
+lifecycle records, watchlists, Token Due Diligence reports and other normalized
+evidence from the FastAPI backend.
 
-First, run the development server:
+The browser does not call FastAPI or provider APIs directly. Next.js server-side
+proxy routes authenticate the operator session, add the server-only backend
+bearer token and forward approved requests to FastAPI. Provider credentials and
+the backend bearer token must remain on the server.
 
-```bash
+## Prerequisites
+
+- Node.js 20.9 or newer
+- npm
+- A running Solana Sentinel FastAPI backend
+
+Run the commands below from `frontend/`.
+
+## Local Development
+
+```powershell
+npm ci
+Copy-Item .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`. Local authentication preserves the loopback
+development workflow only when the frontend is accessed through `localhost`,
+`127.0.0.1` or `::1`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Checks and Production Build
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```powershell
+npm run test:security
+npm run lint
+npx tsc --noEmit
+npm run build
+npm run start
+```
 
-## Learn More
+`npm run start` requires a completed production build and the production
+environment configuration.
 
-To learn more about Next.js, take a look at the following resources:
+## Environment Configuration
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Copy [`frontend/.env.example`](./.env.example) to the ignored
+`frontend/.env.local` file and provide server-side values locally. The current
+frontend settings are:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `BACKEND_API_URL`
+- `SENTINEL_AUTH_MODE`
+- `BACKEND_API_TOKEN`
+- `SENTINEL_SESSION_SECRET`
+- `APP_ORIGIN`
+- `SENTINEL_SESSION_COOKIE_SECURE`
+- `HOLDER_ANALYSIS_PROXY_TIMEOUT_MS`
 
-## Deploy on Vercel
+Never rename a secret to use the `NEXT_PUBLIC_*` prefix because those variables
+are included in browser output. Public deployments must use
+`SENTINEL_AUTH_MODE=required`, the exact HTTPS public origin in `APP_ORIGIN`,
+`SENTINEL_SESSION_COOKIE_SECURE=true`, strong independently generated secrets
+and the matching `BACKEND_API_TOKEN` configured on FastAPI. Production
+configuration fails closed when authentication secrets are missing, weak or set
+to local-bypass mode.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The current backend session registry, rate limiter and SQLite architecture
+require one backend process and one backend instance. Do not deploy multiple
+backend workers or replicas without adding shared session, rate-limit and
+database coordination.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See the [root README](../README.md) and [security policy](../SECURITY.md) for
+complete backend setup, authentication, timeout and deployment requirements.

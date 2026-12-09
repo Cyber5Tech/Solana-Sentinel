@@ -1,0 +1,78 @@
+import { connection, NextResponse } from "next/server";
+
+import {
+  BackendMintInspectionError,
+  inspectBackendMint,
+} from "@/lib/api/mint-inspection";
+import type { ApiErrorResponse } from "@/lib/api/watchtower-types";
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+};
+const BASE58_MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+function errorResponse(status: number, message: string) {
+  const body: ApiErrorResponse = { error: message };
+  return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
+}
+
+export async function POST(request: Request) {
+  await connection();
+
+  let body: unknown;
+
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse(400, "Request body must be valid JSON.");
+  }
+
+  if (typeof body !== "object" || body === null) {
+    return errorResponse(400, "A mint address is required.");
+  }
+
+  const mintAddress =
+    typeof (body as { mintAddress?: unknown }).mintAddress === "string"
+      ? (body as { mintAddress: string }).mintAddress.trim()
+      : "";
+
+  if (!BASE58_MINT.test(mintAddress)) {
+    return errorResponse(
+      422,
+      "Enter a valid base58 Solana token mint address.",
+    );
+  }
+
+  try {
+    const result = await inspectBackendMint(mintAddress, request.signal);
+    return NextResponse.json(result, {
+      status: 200,
+      headers: NO_STORE_HEADERS,
+    });
+  } catch (error) {
+    if (error instanceof BackendMintInspectionError) {
+      console.error("Mint inspection proxy failed", {
+        code: error.code,
+        status: error.status,
+      });
+
+      if (error.status && [404, 422, 503, 504].includes(error.status)) {
+        return errorResponse(error.status, error.message);
+      }
+
+      if (error.code === "timeout") {
+        return errorResponse(504, error.message);
+      }
+
+      return errorResponse(
+        502,
+        "Solana mint inspection is temporarily unavailable.",
+      );
+    }
+
+    console.error("Mint inspection proxy failed unexpectedly");
+    return errorResponse(502, "Mint inspection failed.");
+  }
+}
