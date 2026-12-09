@@ -2,13 +2,11 @@
 
 ## Reporting a Vulnerability
 
-The project owner must configure a private vulnerability-reporting channel
-before public release. Use GitHub Security Advisories for the public repository
-when enabled, or another private channel configured by the owner. Do not include
-credentials, exploit details or sensitive evidence in a public issue.
+Report suspected vulnerabilities privately through
+[GitHub Private Vulnerability Reporting](https://github.com/Cyber5Tech/Solana-Sentinel/security/advisories/new).
 
-No security email address or private reporting contact is currently defined in
-this repository. That reporting channel is a public-release prerequisite.
+Use the private reporting form rather than opening a public issue. Do not include
+credentials, exploit details or sensitive evidence in a public issue.
 
 ## Sensitive Configuration
 
