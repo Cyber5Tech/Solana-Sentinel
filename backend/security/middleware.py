@@ -1,4 +1,6 @@
+import base64
 import hashlib
+import hmac
 import ipaddress
 import math
 import secrets
@@ -22,8 +24,30 @@ SERVICE_ONLY_PATHS = {
     "/api/v1/auth/login",
 }
 SESSION_HEADER = "x-operator-session"
+PUBLIC_DEMO_IP_HEADER = "x-sentinel-public-demo-ip"
+PUBLIC_DEMO_SIGNATURE_HEADER = "x-sentinel-public-demo-signature"
+PUBLIC_DEMO_PRINCIPAL_PAYLOAD = "sentinel-public-demo:v1:"
 BODY_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 AI_PATHS = {
+    "/api/v1/sentinel/investigate",
+    "/api/v1/sentinel/due-diligence",
+}
+PUBLIC_DEMO_GET_PATHS = {
+    "/api/v1/system/capabilities",
+    "/api/v1/demo/summary",
+}
+PUBLIC_DEMO_GET_PREFIXES = (
+    "/api/v1/threat-intelligence/history",
+    "/api/v1/watchtower/alerts",
+    "/api/v1/watchtower/evaluations",
+    "/api/v1/sentinel/investigations",
+    "/api/v1/sentinel/due-diligence",
+)
+PUBLIC_DEMO_POST_PATHS = {
+    "/api/v1/watchtower/scan",
+    "/api/v1/watchtower/inspect-mint",
+    "/api/v1/watchtower/holders",
+    "/api/v1/watchtower/detect",
     "/api/v1/sentinel/investigate",
     "/api/v1/sentinel/due-diligence",
 }
@@ -41,6 +65,8 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         rate_limiter: RateLimiter,
         ai_concurrency: ConcurrencyLimiter,
         provider_concurrency: ConcurrencyLimiter,
+        public_demo_ai_concurrency: ConcurrencyLimiter,
+        public_demo_provider_concurrency: ConcurrencyLimiter,
     ) -> None:
         super().__init__(app)
         self.settings = settings
@@ -48,6 +74,10 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         self.rate_limiter = rate_limiter
         self.ai_concurrency = ai_concurrency
         self.provider_concurrency = provider_concurrency
+        self.public_demo_ai_concurrency = public_demo_ai_concurrency
+        self.public_demo_provider_concurrency = (
+            public_demo_provider_concurrency
+        )
         self.trusted_proxies = _parse_networks(settings.trusted_proxy_cidrs)
 
     async def dispatch(self, request: Request, call_next: Callable):
@@ -100,32 +130,72 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         if session_id is not None and len(session_id) > 256:
             return _unauthorized("A valid operator session is required.")
         session_record = None
+        public_demo = False
+        public_demo_ip = None
         if not local_access:
-            session_record = self.sessions.validate(session_id)
-            if session_record is None:
+            if session_id is not None:
+                session_record = self.sessions.validate(session_id)
+                if session_record is None:
+                    return _unauthorized(
+                        "A valid operator session is required."
+                    )
+            elif self.settings.public_demo_mode:
+                if not _is_public_demo_route(request.method, path):
+                    return _forbidden(
+                        "This operation is not available in public demo mode."
+                    )
+                public_demo_ip = _verify_public_demo_principal(
+                    request,
+                    _secret_value(self.settings.backend_api_token),
+                )
+                if public_demo_ip is None:
+                    return _unauthorized(
+                        "A valid public-demo principal is required."
+                    )
+                public_demo = True
+            else:
                 return _unauthorized("A valid operator session is required.")
 
         request.state.operator_session_id = session_id
         request.state.operator_session = session_record
+        request.state.public_demo = public_demo
+        request.state.public_demo_client_ip = public_demo_ip
 
         route_class = _route_class(request.method, path)
         principal = (
-            hashlib.sha256(session_id.encode("utf-8")).hexdigest()
+            "public-demo:"
+            + hashlib.sha256(public_demo_ip.encode("utf-8")).hexdigest()
+            if public_demo_ip
+            else hashlib.sha256(session_id.encode("utf-8")).hexdigest()
             if session_id
             else client_ip
         )
-        limited = self._enforce_route_limit(route_class, principal)
+        limited = self._enforce_route_limit(
+            route_class,
+            principal,
+            public_demo=public_demo,
+        )
         if limited is not None:
             return limited
 
         acquired_ai = False
         acquired_provider = False
         if route_class == "ai":
-            acquired_ai = await self.ai_concurrency.try_acquire()
+            limiter = (
+                self.public_demo_ai_concurrency
+                if public_demo
+                else self.ai_concurrency
+            )
+            acquired_ai = await limiter.try_acquire()
             if not acquired_ai:
                 return _rate_limited(5)
         elif route_class == "provider":
-            acquired_provider = await self.provider_concurrency.try_acquire()
+            limiter = (
+                self.public_demo_provider_concurrency
+                if public_demo
+                else self.provider_concurrency
+            )
+            acquired_provider = await limiter.try_acquire()
             if not acquired_provider:
                 return _rate_limited(5)
 
@@ -133,21 +203,35 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             return _secure_response(await call_next(request))
         finally:
             if acquired_ai:
-                await self.ai_concurrency.release()
+                await limiter.release()
             if acquired_provider:
-                await self.provider_concurrency.release()
+                await limiter.release()
 
-    def _enforce_route_limit(self, route_class: str, principal: str) -> Response | None:
+    def _enforce_route_limit(
+        self,
+        route_class: str,
+        principal: str,
+        *,
+        public_demo: bool,
+    ) -> Response | None:
         if route_class == "ai":
             return self._enforce_rate_limit(
                 key=f"ai:{principal}",
-                limit=self.settings.rate_limit_ai_per_hour,
+                limit=(
+                    self.settings.public_demo_rate_limit_ai_per_hour
+                    if public_demo
+                    else self.settings.rate_limit_ai_per_hour
+                ),
                 window_seconds=3_600,
             )
         if route_class == "provider":
             return self._enforce_rate_limit(
                 key=f"provider:{principal}",
-                limit=self.settings.rate_limit_provider_per_minute,
+                limit=(
+                    self.settings.public_demo_rate_limit_provider_per_minute
+                    if public_demo
+                    else self.settings.rate_limit_provider_per_minute
+                ),
                 window_seconds=60,
             )
         if route_class in {"write", "session"}:
@@ -158,7 +242,11 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             )
         return self._enforce_rate_limit(
             key=f"read:{principal}",
-            limit=self.settings.rate_limit_read_per_minute,
+            limit=(
+                self.settings.public_demo_rate_limit_read_per_minute
+                if public_demo
+                else self.settings.rate_limit_read_per_minute
+            ),
             window_seconds=60,
         )
 
@@ -201,6 +289,49 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             if not _is_trusted(candidate, self.trusted_proxies):
                 return candidate
         return candidates[0] if candidates else peer
+
+
+def _is_public_demo_route(method: str, path: str) -> bool:
+    normalized_method = method.upper()
+    normalized_path = path.rstrip("/") or "/"
+    if normalized_method == "GET":
+        return normalized_path in PUBLIC_DEMO_GET_PATHS or any(
+            normalized_path == prefix or normalized_path.startswith(f"{prefix}/")
+            for prefix in PUBLIC_DEMO_GET_PREFIXES
+        )
+    if normalized_method == "POST":
+        return normalized_path in PUBLIC_DEMO_POST_PATHS
+    return False
+
+
+def _verify_public_demo_principal(
+    request: Request,
+    backend_token: str | None,
+) -> str | None:
+    if not backend_token:
+        return None
+    client_ip = (request.headers.get(PUBLIC_DEMO_IP_HEADER) or "").strip()
+    supplied_signature = (
+        request.headers.get(PUBLIC_DEMO_SIGNATURE_HEADER) or ""
+    ).strip()
+    if not client_ip or not supplied_signature:
+        return None
+    try:
+        canonical_ip = str(ipaddress.ip_address(client_ip))
+    except ValueError:
+        return None
+    payload = f"{PUBLIC_DEMO_PRINCIPAL_PAYLOAD}{client_ip}"
+    digest = hmac.new(
+        backend_token.encode("utf-8"),
+        payload.encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+    expected_signature = (
+        base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    )
+    if not secrets.compare_digest(supplied_signature, expected_signature):
+        return None
+    return canonical_ip
 
 
 def _route_class(method: str, path: str) -> str:
@@ -315,6 +446,13 @@ def _unauthorized(detail: str) -> JSONResponse:
         status_code=401,
         content={"detail": detail},
         headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _forbidden(detail: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={"detail": detail},
     )
 
 

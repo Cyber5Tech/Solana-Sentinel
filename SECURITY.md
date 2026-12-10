@@ -24,6 +24,26 @@ configuration on both the Next.js and FastAPI sides. Use HTTPS, the exact public
 Production must fail closed when required authentication settings are missing,
 weak or left in local-bypass mode.
 
+For the two-service Railway deployment, expose only the frontend publicly. The
+FastAPI service must remain reachable through Railway private networking, and
+the frontend must use the server-only `BACKEND_API_URL`. Attach the backend
+volume at `/data`, keep one backend replica and one Uvicorn worker, and enable
+volume backups with a tested restore procedure.
+
+`PUBLIC_DEMO_MODE` is disabled by default and must be enabled on both services
+for anonymous hackathon access. The private `BACKEND_API_TOKEN` remains
+mandatory. The Next.js server strips browser-supplied proxy and identity
+headers, derives the visitor IP only from Railway's `X-Real-IP`, and signs a
+fixed anonymous principal before forwarding the request. FastAPI verifies the
+signature and never accepts arbitrary session IDs, `X-Forwarded-For` values or
+client-defined principals.
+
+Public-demo access is restricted to an explicit route allowlist with separate
+read, provider-scan and AI limits. Watchlist management, monitoring
+configuration, alert lifecycle mutations, Settings and API documentation remain
+operator-only. Use a dedicated demo database and Railway volume; do not expose
+an operator database containing private reports or watchlists anonymously.
+
 Token-security provider integrations are not active. The Threat Intelligence
 workspace is read only and exposes only historical stored observations. Do not
 add credentials to frontend code, query strings, logs or public configuration.

@@ -8,10 +8,12 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 import { ShieldAlertIcon, SentinelMark } from "@/components/dashboard/icons";
 
-type AuthMode = "local" | "required";
+type AuthMode = "local" | "required" | "public_demo";
 
 type OperatorAuthContextValue = {
   authMode: AuthMode;
@@ -31,6 +33,7 @@ export function useOperatorAuth() {
 }
 
 export function OperatorGate({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [checking, setChecking] = useState(true);
   const [accessKey, setAccessKey] = useState("");
@@ -58,7 +61,13 @@ export function OperatorGate({ children }: { children: ReactNode }) {
           auth_mode?: unknown;
         };
         if (!cancelled) {
-          setAuthMode(payload.auth_mode === "required" ? "required" : "local");
+          setAuthMode(
+            payload.auth_mode === "required"
+              ? "required"
+              : payload.auth_mode === "public_demo"
+                ? "public_demo"
+                : "local",
+          );
         }
       } catch {
         if (!cancelled) setError("Unable to reach the session service.");
@@ -181,6 +190,32 @@ export function OperatorGate({ children }: { children: ReactNode }) {
               {submitting ? "Verifying..." : "Unlock workspace"}
             </button>
           </form>
+        </section>
+      </main>
+    );
+  }
+
+  if (
+    authMode === "public_demo" &&
+    (pathname.startsWith("/settings") || pathname.startsWith("/watchlists"))
+  ) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#060a11] px-4 py-10">
+        <section className="w-full max-w-lg rounded-2xl border border-amber-400/15 bg-[#080d16] p-6 text-center">
+          <ShieldAlertIcon className="mx-auto h-7 w-7 text-amber-300" />
+          <h1 className="mt-4 text-xl font-semibold text-white">
+            Operator-only workspace
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-slate-400">
+            Public demo access excludes watchlist management and runtime
+            configuration. Use an operator session for administrative work.
+          </p>
+          <Link
+            href="/"
+            className="mt-5 inline-flex rounded-lg bg-cyan-300 px-4 py-2.5 text-xs font-bold uppercase tracking-[0.12em] text-slate-950"
+          >
+            Return to overview
+          </Link>
         </section>
       </main>
     );

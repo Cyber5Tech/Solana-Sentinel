@@ -1,4 +1,7 @@
 import asyncio
+import base64
+import hashlib
+import hmac
 import re
 import tempfile
 from pathlib import Path
@@ -13,11 +16,36 @@ from api.sentinel import get_investigation_service
 from config import Settings
 from main import create_app
 from security import ConcurrencyLimiter, RateLimiter, SecurityMiddleware, SessionStore
-from security.middleware import _route_class
+from security.middleware import (
+    PUBLIC_DEMO_IP_HEADER,
+    PUBLIC_DEMO_PRINCIPAL_PAYLOAD,
+    PUBLIC_DEMO_SIGNATURE_HEADER,
+    _is_public_demo_route,
+    _route_class,
+)
 
 TOKEN = "t" * 40
 ACCESS_KEY = "a" * 40
 SESSION_HEADER = "x-operator-session"
+
+
+def public_demo_headers(
+    client_ip: str = "198.51.100.25",
+    *,
+    token: str = TOKEN,
+) -> dict[str, str]:
+    payload = f"{PUBLIC_DEMO_PRINCIPAL_PAYLOAD}{client_ip}"
+    digest = hmac.new(
+        token.encode("utf-8"),
+        payload.encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+    signature = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return {
+        "Authorization": f"Bearer {token}",
+        PUBLIC_DEMO_IP_HEADER: client_ip,
+        PUBLIC_DEMO_SIGNATURE_HEADER: signature,
+    }
 
 
 def required_settings(**overrides: Any) -> Settings:
@@ -64,6 +92,14 @@ class SecurityConfigTests(TestCase):
                 backend_api_token=TOKEN,
                 sentinel_access_key=ACCESS_KEY,
                 api_docs_enabled=True,
+            )
+
+        with self.assertRaises(ValidationError):
+            Settings(
+                _env_file=None,
+                app_env="test",
+                api_auth_mode="local",
+                public_demo_mode=True,
             )
 
     def test_session_store_expires_and_revokes(self) -> None:
@@ -113,6 +149,38 @@ class SecurityConfigTests(TestCase):
         self.assertEqual(
             _route_class("GET", "/api/v1/watchtower/alerts"),
             "read",
+        )
+
+    def test_public_demo_route_allowlist_is_narrow(self) -> None:
+        self.assertTrue(
+            _is_public_demo_route(
+                "GET",
+                "/api/v1/system/capabilities",
+            )
+        )
+        self.assertTrue(
+            _is_public_demo_route(
+                "GET",
+                "/api/v1/watchtower/alerts/alert-id",
+            )
+        )
+        self.assertTrue(
+            _is_public_demo_route(
+                "POST",
+                "/api/v1/sentinel/due-diligence",
+            )
+        )
+        self.assertFalse(
+            _is_public_demo_route("GET", "/api/v1/watchlists")
+        )
+        self.assertFalse(
+            _is_public_demo_route(
+                "PATCH",
+                "/api/v1/watchtower/alerts/alert-id/status",
+            )
+        )
+        self.assertFalse(
+            _is_public_demo_route("POST", "/api/v1/watchlists")
         )
 
 
@@ -295,6 +363,177 @@ class BackendAuthenticationTests(IsolatedAsyncioTestCase):
         await first
 
 
+class PublicDemoTests(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.settings = required_settings(
+            public_demo_mode=True,
+            database_path=Path(self.temp_dir.name) / "public-demo.db",
+        )
+        self.application = create_app(self.settings)
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.application),
+            base_url="http://testserver",
+        )
+
+    async def asyncTearDown(self) -> None:
+        await self.client.aclose()
+        self.temp_dir.cleanup()
+
+    async def test_public_demo_requires_service_and_signed_principal(
+        self,
+    ) -> None:
+        missing_service = await self.client.get(
+            "/api/v1/system/capabilities"
+        )
+        self.assertEqual(missing_service.status_code, 401)
+
+        missing_principal = await self.client.get(
+            "/api/v1/system/capabilities",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+        self.assertEqual(missing_principal.status_code, 401)
+
+        unsigned = public_demo_headers()
+        unsigned.pop(PUBLIC_DEMO_SIGNATURE_HEADER)
+        unsigned_response = await self.client.get(
+            "/api/v1/system/capabilities",
+            headers=unsigned,
+        )
+        self.assertEqual(unsigned_response.status_code, 401)
+
+        forged = public_demo_headers()
+        forged[PUBLIC_DEMO_SIGNATURE_HEADER] = "invalid"
+        forged_response = await self.client.get(
+            "/api/v1/system/capabilities",
+            headers=forged,
+        )
+        self.assertEqual(forged_response.status_code, 401)
+
+        valid = await self.client.get(
+            "/api/v1/system/capabilities",
+            headers=public_demo_headers(),
+        )
+        self.assertEqual(valid.status_code, 200)
+
+    async def test_public_demo_does_not_fallback_from_invalid_session(
+        self,
+    ) -> None:
+        headers = public_demo_headers()
+        headers[SESSION_HEADER] = "arbitrary-client-session"
+        response = await self.client.get(
+            "/api/v1/system/capabilities",
+            headers=headers,
+        )
+        self.assertEqual(response.status_code, 401)
+
+    async def test_public_demo_blocks_administrative_operations(self) -> None:
+        headers = public_demo_headers()
+        paths = (
+            ("GET", "/api/v1/watchlists"),
+            ("GET", "/api/v1/watchlists/monitor"),
+            ("PATCH", "/api/v1/watchlists/monitor"),
+            ("PATCH", f"/api/v1/watchtower/alerts/{'a' * 32}/status"),
+        )
+        for method, path in paths:
+            response = await self.client.request(
+                method,
+                path,
+                headers=headers,
+                json={"enabled": True} if method == "PATCH" else None,
+            )
+            self.assertEqual(
+                response.status_code,
+                403,
+                f"{method} {path} should be unavailable",
+            )
+
+    async def test_public_demo_provider_rate_limit_is_stricter(self) -> None:
+        self.settings.public_demo_rate_limit_provider_per_minute = 1
+        headers = {
+            **public_demo_headers(),
+            "Content-Type": "application/json",
+        }
+        first = await self.client.post(
+            "/api/v1/watchtower/inspect-mint",
+            headers=headers,
+            json={},
+        )
+        second = await self.client.post(
+            "/api/v1/watchtower/inspect-mint",
+            headers=headers,
+            json={},
+        )
+        self.assertEqual(first.status_code, 422)
+        self.assertEqual(second.status_code, 429)
+
+    async def test_public_demo_ai_rate_limit_and_body_limit(self) -> None:
+        self.settings.public_demo_rate_limit_ai_per_hour = 1
+        headers = {
+            **public_demo_headers(),
+            "Content-Type": "application/json",
+        }
+        first = await self.client.post(
+            "/api/v1/sentinel/investigate",
+            headers=headers,
+            json={},
+        )
+        second = await self.client.post(
+            "/api/v1/sentinel/investigate",
+            headers=headers,
+            json={},
+        )
+        self.assertEqual(first.status_code, 422)
+        self.assertEqual(second.status_code, 429)
+
+        oversized = await self.client.post(
+            "/api/v1/sentinel/due-diligence",
+            content=b'{"payload":"' + b"x" * 20_000 + b'"}',
+            headers={
+                **public_demo_headers(client_ip="198.51.100.26"),
+                "Content-Type": "application/json",
+            },
+        )
+        self.assertEqual(oversized.status_code, 413)
+
+    async def test_public_demo_ai_concurrency_is_isolated_and_limited(
+        self,
+    ) -> None:
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        class SlowInvestigationService:
+            async def investigate(self, payload):
+                entered.set()
+                await release.wait()
+                raise HTTPException(status_code=500, detail="test stop")
+
+        self.settings.public_demo_rate_limit_ai_per_hour = 10
+        self.application.dependency_overrides[get_investigation_service] = (
+            lambda: SlowInvestigationService()
+        )
+        headers = {
+            **public_demo_headers(),
+            "Content-Type": "application/json",
+        }
+        first = asyncio.create_task(
+            self.client.post(
+                "/api/v1/sentinel/investigate",
+                headers=headers,
+                json={"alert_id": "a" * 32},
+            )
+        )
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        second = await self.client.post(
+            "/api/v1/sentinel/investigate",
+            headers=public_demo_headers(client_ip="198.51.100.27"),
+            json={"alert_id": "b" * 32},
+        )
+        self.assertEqual(second.status_code, 429)
+        release.set()
+        await first
+
+
 class ProxyTrustTests(IsolatedAsyncioTestCase):
     async def test_forwarded_ip_is_ignored_unless_proxy_is_trusted(self) -> None:
         app = FastAPI()
@@ -317,6 +556,8 @@ class ProxyTrustTests(IsolatedAsyncioTestCase):
             rate_limiter=RateLimiter(),
             ai_concurrency=ConcurrencyLimiter(1),
             provider_concurrency=ConcurrencyLimiter(2),
+            public_demo_ai_concurrency=ConcurrencyLimiter(1),
+            public_demo_provider_concurrency=ConcurrencyLimiter(1),
         )
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(
@@ -357,6 +598,8 @@ class ProxyTrustTests(IsolatedAsyncioTestCase):
             rate_limiter=RateLimiter(),
             ai_concurrency=ConcurrencyLimiter(1),
             provider_concurrency=ConcurrencyLimiter(2),
+            public_demo_ai_concurrency=ConcurrencyLimiter(1),
+            public_demo_provider_concurrency=ConcurrencyLimiter(1),
         )
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(

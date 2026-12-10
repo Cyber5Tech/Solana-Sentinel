@@ -1,9 +1,34 @@
+import { isIP } from "node:net";
+
 export const SESSION_COOKIE_NAME = "sentinel_operator_session";
 export const SESSION_HEADER_NAME = "x-operator-session";
+export const PUBLIC_DEMO_IP_HEADER = "x-sentinel-public-demo-ip";
+export const PUBLIC_DEMO_SIGNATURE_HEADER =
+  "x-sentinel-public-demo-signature";
 export const MIN_SECRET_LENGTH = 32;
 export const MAX_REQUEST_BODY_BYTES = 16_384;
 
 const SESSION_VERSION = "v1";
+const PUBLIC_DEMO_PRINCIPAL_PAYLOAD = "sentinel-public-demo:v1:";
+const PUBLIC_DEMO_GET_PATHS = new Set([
+  "/api/backend/system/capabilities",
+  "/api/backend/demo/summary",
+]);
+const PUBLIC_DEMO_GET_PREFIXES = [
+  "/api/backend/threat-intelligence/history",
+  "/api/backend/watchtower/alerts",
+  "/api/backend/watchtower/evaluations",
+  "/api/backend/sentinel/investigations",
+  "/api/backend/sentinel/due-diligence",
+];
+const PUBLIC_DEMO_POST_PATHS = new Set([
+  "/api/backend/watchtower/scan",
+  "/api/backend/watchtower/inspect-mint",
+  "/api/backend/watchtower/holders",
+  "/api/backend/watchtower/detect",
+  "/api/backend/sentinel/investigate",
+  "/api/backend/sentinel/due-diligence",
+]);
 
 export function getAuthMode(env = process.env) {
   const value = (env.SENTINEL_AUTH_MODE ?? "local").trim().toLowerCase();
@@ -11,6 +36,14 @@ export function getAuthMode(env = process.env) {
     throw new Error("SENTINEL_AUTH_MODE must be local or required.");
   }
   return value;
+}
+
+export function getPublicDemoMode(env = process.env) {
+  const value = (env.PUBLIC_DEMO_MODE ?? "false").trim().toLowerCase();
+  if (value !== "true" && value !== "false") {
+    throw new Error("PUBLIC_DEMO_MODE must be true or false.");
+  }
+  return value === "true";
 }
 
 export function isLocalFrontendBypass(env = process.env, hostname = "") {
@@ -28,15 +61,21 @@ export function validateFrontendSecurityConfig(
   { productionServer = false } = {},
 ) {
   const mode = getAuthMode(env);
+  const publicDemoMode = getPublicDemoMode(env);
 
   if (productionServer && mode !== "required") {
     throw new Error(
       "Production Next.js startup requires SENTINEL_AUTH_MODE=required.",
     );
   }
+  if (publicDemoMode && mode !== "required") {
+    throw new Error(
+      "PUBLIC_DEMO_MODE requires SENTINEL_AUTH_MODE=required.",
+    );
+  }
 
   if (mode !== "required") {
-    return { mode };
+    return { mode, publicDemoMode };
   }
 
   const requiredSecrets = {
@@ -84,6 +123,7 @@ export function validateFrontendSecurityConfig(
 
   return {
     mode,
+    publicDemoMode,
     backendApiToken: requiredSecrets.BACKEND_API_TOKEN,
     sessionSecret: requiredSecrets.SENTINEL_SESSION_SECRET,
     appOrigin: origin.origin,
@@ -136,27 +176,49 @@ export function stripSensitiveProxyHeaders(input) {
   headers.delete("authorization");
   headers.delete(SESSION_HEADER_NAME);
   headers.delete("cookie");
+  headers.delete("x-forwarded-for");
+  headers.delete("x-real-ip");
+  headers.delete(PUBLIC_DEMO_IP_HEADER);
+  headers.delete(PUBLIC_DEMO_SIGNATURE_HEADER);
   return headers;
 }
 
+/**
+ * @param {{
+ *   existing?: HeadersInit,
+ *   mode: string,
+ *   backendApiToken?: string,
+ *   sessionId?: string,
+ *   requireSession?: boolean,
+ *   publicDemo?: boolean,
+ *   publicDemoIp?: string,
+ *   publicDemoSignature?: string,
+ * }} parameters
+ */
 export function buildServerBackendHeaders({
   existing,
   mode,
   backendApiToken,
   sessionId,
   requireSession = true,
+  publicDemo = false,
+  publicDemoIp = undefined,
+  publicDemoSignature = undefined,
 }) {
   const headers = stripSensitiveProxyHeaders(existing);
   if (mode === "required") {
     if (!backendApiToken) {
       throw new Error("BACKEND_API_TOKEN is not configured.");
     }
-    if (requireSession && !sessionId) {
+    if (requireSession && !sessionId && !publicDemo) {
       throw new Error("Operator session is unavailable.");
     }
     headers.set("Authorization", `Bearer ${backendApiToken}`);
     if (sessionId) {
       headers.set(SESSION_HEADER_NAME, sessionId);
+    } else if (publicDemo && publicDemoIp && publicDemoSignature) {
+      headers.set(PUBLIC_DEMO_IP_HEADER, publicDemoIp);
+      headers.set(PUBLIC_DEMO_SIGNATURE_HEADER, publicDemoSignature);
     }
   }
   return headers;
@@ -200,13 +262,75 @@ export async function evaluateProxyAccess({
     nowMs,
   );
   if (!session) {
+    if (config.publicDemoMode) {
+      if (!isPublicDemoApiRequest(method, pathname)) {
+        return {
+          allowed: false,
+          status: 403,
+          error: "This operation is not available in public demo mode.",
+        };
+      }
+      const publicDemoIp = trustedRailwayClientIp(
+        incomingHeaders ?? new Headers(),
+      );
+      if (!publicDemoIp) {
+        return {
+          allowed: false,
+          status: 403,
+          error: "A trusted Railway client IP is required.",
+        };
+      }
+      const publicDemoSignature = await sign(
+        `${PUBLIC_DEMO_PRINCIPAL_PAYLOAD}${publicDemoIp}`,
+        config.backendApiToken,
+      );
+      headers.set(PUBLIC_DEMO_IP_HEADER, publicDemoIp);
+      headers.set(PUBLIC_DEMO_SIGNATURE_HEADER, publicDemoSignature);
+      return {
+        allowed: true,
+        headers,
+        sessionId: null,
+        mode,
+        publicDemo: true,
+      };
+    }
     return {
       allowed: false,
       status: 401,
       error: "A valid operator session is required.",
     };
   }
-  return { allowed: true, headers, sessionId: session.sessionId, mode };
+  return {
+    allowed: true,
+    headers,
+    sessionId: session.sessionId,
+    mode,
+    publicDemo: false,
+  };
+}
+
+export function isPublicDemoApiRequest(method, pathname) {
+  const normalizedMethod = method.toUpperCase();
+  const normalizedPath = pathname.replace(/\/+$/, "") || "/";
+  if (normalizedMethod === "GET") {
+    return (
+      PUBLIC_DEMO_GET_PATHS.has(normalizedPath) ||
+      PUBLIC_DEMO_GET_PREFIXES.some(
+        (prefix) =>
+          normalizedPath === prefix ||
+          normalizedPath.startsWith(`${prefix}/`),
+      )
+    );
+  }
+  return (
+    normalizedMethod === "POST" &&
+    PUBLIC_DEMO_POST_PATHS.has(normalizedPath)
+  );
+}
+
+export function trustedRailwayClientIp(headers) {
+  const value = headers.get("x-real-ip")?.trim() ?? "";
+  return isIP(value) ? value : null;
 }
 
 export function parseCookie(cookieHeader, name) {

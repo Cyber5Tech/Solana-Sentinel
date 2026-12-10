@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import {
   buildServerBackendHeaders,
   getAuthMode,
+  PUBLIC_DEMO_IP_HEADER,
+  PUBLIC_DEMO_SIGNATURE_HEADER,
   SESSION_HEADER_NAME,
   validateFrontendSecurityConfig,
 } from "@/lib/server/security-core.mjs";
@@ -35,6 +37,12 @@ export async function getProtectedBackendHeaders(
 ): Promise<Headers> {
   const mode = getAuthMode();
   const config = validateFrontendSecurityConfig();
+  const requestHeaders = await headers();
+  const publicDemoIp = requestHeaders.get(PUBLIC_DEMO_IP_HEADER)?.trim();
+  const publicDemoSignature = requestHeaders
+    .get(PUBLIC_DEMO_SIGNATURE_HEADER)
+    ?.trim();
+  const publicDemo = Boolean(publicDemoIp && publicDemoSignature);
   return buildServerBackendHeaders({
     existing,
     mode,
@@ -42,7 +50,11 @@ export async function getProtectedBackendHeaders(
       mode === "required" ? config.backendApiToken : undefined,
     sessionId:
       mode === "required"
-        ? (await headers()).get(SESSION_HEADER_NAME)?.trim()
+        ? requestHeaders.get(SESSION_HEADER_NAME)?.trim()
         : undefined,
+    requireSession: !publicDemo,
+    publicDemo,
+    publicDemoIp,
+    publicDemoSignature,
   });
 }

@@ -77,3 +77,7 @@ temp/
 Thumbs.db
 .idea/
 .vscode/
+
+# Solana Sentinel runtime data and private validation artifacts
+backend/data/
+reports/

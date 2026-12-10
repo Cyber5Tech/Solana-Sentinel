@@ -57,6 +57,12 @@ def create_app(
     application.state.provider_concurrency = ConcurrencyLimiter(
         app_settings.maximum_concurrent_provider_requests,
     )
+    application.state.public_demo_ai_concurrency = ConcurrencyLimiter(
+        app_settings.public_demo_max_concurrent_ai_requests,
+    )
+    application.state.public_demo_provider_concurrency = ConcurrencyLimiter(
+        app_settings.public_demo_max_concurrent_provider_requests,
+    )
     application.state.alert_repository = (
         alert_repository or AlertRepository(app_settings.database_path)
     )
@@ -92,6 +98,12 @@ def create_app(
         rate_limiter=application.state.rate_limiter,
         ai_concurrency=application.state.ai_concurrency,
         provider_concurrency=application.state.provider_concurrency,
+        public_demo_ai_concurrency=(
+            application.state.public_demo_ai_concurrency
+        ),
+        public_demo_provider_concurrency=(
+            application.state.public_demo_provider_concurrency
+        ),
     )
     register_exception_handlers(application)
     application.include_router(api_router)

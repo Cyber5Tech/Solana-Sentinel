@@ -43,6 +43,29 @@ npm run start
 `npm run start` requires a completed production build and the production
 environment configuration.
 
+## Railway
+
+The frontend Railway service uses:
+
+```text
+Root Directory: /frontend
+Config File: /frontend/railway.toml
+Build Command: npm ci && npm run build
+Start Command: npm run start -- --hostname 0.0.0.0 --port $PORT
+Healthcheck Path: /api/backend/health
+Replicas: 1
+```
+
+The backend must be private and in the same Railway project environment.
+Configure `BACKEND_API_URL` with the backend private domain and port. Do not
+create a public backend domain or call FastAPI directly from browser code.
+
+For production, use `SENTINEL_AUTH_MODE=required`, an exact HTTPS
+`APP_ORIGIN`, `SENTINEL_SESSION_COOKIE_SECURE=true`, a strong
+`SENTINEL_SESSION_SECRET`, and the matching backend-only
+`BACKEND_API_TOKEN`. See the root README for the complete Railway variable,
+volume, backup and timeout checklist.
+
 ## Environment Configuration
 
 Copy [`frontend/.env.example`](./.env.example) to the ignored
@@ -51,6 +74,7 @@ frontend settings are:
 
 - `BACKEND_API_URL`
 - `SENTINEL_AUTH_MODE`
+- `PUBLIC_DEMO_MODE`
 - `BACKEND_API_TOKEN`
 - `SENTINEL_SESSION_SECRET`
 - `APP_ORIGIN`
@@ -64,6 +88,13 @@ are included in browser output. Public deployments must use
 and the matching `BACKEND_API_TOKEN` configured on FastAPI. Production
 configuration fails closed when authentication secrets are missing, weak or set
 to local-bypass mode.
+
+`PUBLIC_DEMO_MODE` defaults to `false`. When enabled with
+`SENTINEL_AUTH_MODE=required`, the unlock screen is skipped for anonymous
+visitors. The Next.js proxy still adds the server-only backend token and signs
+the Railway-provided client IP before forwarding an allowlisted demo request.
+Settings and Watchlists remain operator-only, and anonymous provider/AI traffic
+uses stricter backend limits.
 
 The current backend session registry, rate limiter and SQLite architecture
 require one backend process and one backend instance. Do not deploy multiple

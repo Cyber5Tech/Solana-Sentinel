@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
 
 import {
   CaseIcon,
@@ -8,8 +11,9 @@ import {
 } from "./icons";
 import { MetricCard } from "./metric-card";
 import { WorkspaceShortcut } from "./workspace-pages";
+import type { SystemCapabilitiesResponse } from "@/lib/api/capabilities-types";
 
-const metrics = [
+const baseMetrics = [
   {
     label: "Watchtower",
     value: "LIVE",
@@ -31,16 +35,79 @@ const metrics = [
     tone: "amber" as const,
     icon: <CaseIcon className="h-[18px] w-[18px]" />,
   },
-  {
-    label: "Market data",
-    value: "N/A",
-    detail: "CoinGecko comparisons apply only to Mainnet evidence",
-    tone: "emerald" as const,
-    icon: <TokenIcon className="h-[18px] w-[18px]" />,
-  },
 ];
 
 export function OverviewDashboard() {
+  const [marketDataState, setMarketDataState] = useState<
+    "checking" | "configured" | "not_configured" | "unavailable"
+  >("checking");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8_000);
+    let active = true;
+
+    async function loadCapabilities() {
+      try {
+        const response = await fetch("/api/backend/system/capabilities", {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error("Capability status is unavailable.");
+        }
+        const payload =
+          (await response.json()) as SystemCapabilitiesResponse;
+        if (active) {
+          setMarketDataState(
+            payload.coingecko.credentials_configured
+              ? "configured"
+              : "not_configured",
+          );
+        }
+      } catch {
+        if (active) setMarketDataState("unavailable");
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    void loadCapabilities();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, []);
+
+  const marketMetric = {
+    label: "Market data",
+    value: {
+      checking: "CHECKING",
+      configured: "CONFIGURED",
+      not_configured: "NOT CONFIGURED",
+      unavailable: "UNAVAILABLE",
+    }[marketDataState],
+    detail: {
+      checking: "Reading sanitized CoinGecko capability status",
+      configured:
+        "CoinGecko credentials are configured; live provider health is not verified",
+      not_configured:
+        "CoinGecko credentials are not configured; market evidence is unavailable",
+      unavailable:
+        "Backend capability status is unavailable; market data is not assumed available",
+    }[marketDataState],
+    tone: {
+      checking: "cyan" as const,
+      configured: "emerald" as const,
+      not_configured: "amber" as const,
+      unavailable: "rose" as const,
+    }[marketDataState],
+    icon: <TokenIcon className="h-[18px] w-[18px]" />,
+  };
+  const metrics = [...baseMetrics, marketMetric];
+
   return (
     <main
       id="overview"

@@ -46,6 +46,32 @@ class Settings(BaseSettings):
         le=3_600,
     )
     rate_limit_ai_per_hour: int = Field(default=6, ge=1, le=100)
+    public_demo_mode: bool = False
+    public_demo_rate_limit_read_per_minute: int = Field(
+        default=30,
+        ge=1,
+        le=120,
+    )
+    public_demo_rate_limit_provider_per_minute: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+    )
+    public_demo_rate_limit_ai_per_hour: int = Field(
+        default=2,
+        ge=1,
+        le=12,
+    )
+    public_demo_max_concurrent_ai_requests: int = Field(
+        default=1,
+        ge=1,
+        le=2,
+    )
+    public_demo_max_concurrent_provider_requests: int = Field(
+        default=1,
+        ge=1,
+        le=2,
+    )
     maximum_concurrent_ai_requests: int = Field(default=1, ge=1, le=4)
     maximum_concurrent_provider_requests: int = Field(default=2, ge=1, le=8)
     max_request_body_bytes: int = Field(default=16_384, ge=1_024, le=1_048_576)
@@ -228,6 +254,11 @@ class Settings(BaseSettings):
                     + ", ".join(missing)
                     + "."
                 )
+
+        if self.public_demo_mode and self.api_auth_mode != "required":
+            raise ValueError(
+                "PUBLIC_DEMO_MODE requires API_AUTH_MODE=required."
+            )
 
         if self.app_env.strip().lower() == "production":
             if self.api_auth_mode != "required":

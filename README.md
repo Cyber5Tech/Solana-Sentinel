@@ -182,10 +182,8 @@ Uvicorn/Gunicorn workers or backend replicas under this architecture.
 | `GET` | `/api/v1/watchtower/evaluations/{evaluation_id}` | Retrieve one historical evaluation and all rule outcomes |
 | `GET` | `/api/v1/watchtower/evaluations/{evaluation_id}/alerts` | List persistent alerts verified against that evaluation |
 | `GET` | `/api/v1/system/capabilities` | Read sanitized runtime configuration and capability status |
-| `POST` | `/api/v1/threat-intelligence/lookup` | Retrieve provider-attributed Mainnet Beta intelligence for one mint or wallet |
-| `GET` | `/api/v1/threat-intelligence/providers` | Read provider configuration and last-observed availability |
-| `GET` | `/api/v1/threat-intelligence/history` | List persisted external-intelligence lookups |
-| `GET` | `/api/v1/threat-intelligence/history/{lookup_id}` | Retrieve one normalized lookup and provider observation |
+| `GET` | `/api/v1/threat-intelligence/history` | List historical third-party intelligence observations |
+| `GET` | `/api/v1/threat-intelligence/history/{lookup_id}` | Retrieve one historical observation and its provenance |
 | `GET` | `/api/v1/demo/summary` | Read actual records available for the guided Devnet demo |
 | `POST` | `/api/v1/sentinel/due-diligence` | Collect, validate and persist one token due-diligence report |
 | `GET` | `/api/v1/sentinel/due-diligence` | List immutable token due-diligence reports |
@@ -221,10 +219,8 @@ Uvicorn/Gunicorn workers or backend replicas under this architecture.
 | `GET` | `/api/backend/watchtower/evaluations/{evaluation_id}` | Frontend server proxy for historical evaluation details |
 | `GET` | `/api/backend/watchtower/evaluations/{evaluation_id}/alerts` | Frontend proxy for evaluation-to-alert correlation |
 | `GET` | `/api/backend/system/capabilities` | Frontend server proxy for sanitized runtime capabilities |
-| `POST` | `/api/backend/threat-intelligence/lookup` | Frontend proxy for external-intelligence lookups |
-| `GET` | `/api/backend/threat-intelligence/providers` | Frontend proxy for provider health |
-| `GET` | `/api/backend/threat-intelligence/history` | Frontend proxy for lookup history |
-| `GET` | `/api/backend/threat-intelligence/history/{lookup_id}` | Frontend proxy for historical lookup detail |
+| `GET` | `/api/backend/threat-intelligence/history` | Frontend proxy for historical intelligence observations |
+| `GET` | `/api/backend/threat-intelligence/history/{lookup_id}` | Frontend proxy for historical observation detail |
 | `GET` | `/api/backend/demo/summary` | Frontend proxy for guided demo record availability |
 | `POST/GET` | `/api/backend/sentinel/due-diligence` | Frontend proxy for token due-diligence creation and history |
 | `GET` | `/api/backend/sentinel/due-diligence/{report_id}` | Frontend proxy for due-diligence report detail |
@@ -267,6 +263,158 @@ npm run start
 The production start command requires the completed build, a supported hosting
 timeout and the production authentication configuration described below.
 
+## Railway Deployment
+
+Railway uses two services in the same project environment: a public Next.js
+frontend and a private FastAPI backend. The backend must not receive a public
+domain. The frontend reaches it over Railway private networking at
+`http://<backend-service>.railway.internal:<port>`.
+
+The repository includes service-local configuration in
+[`backend/railway.toml`](./backend/railway.toml) and
+[`frontend/railway.toml`](./frontend/railway.toml). Railway configuration files
+do not inherit a service root directory, so configure the absolute config-file
+path in each service:
+
+| Setting | Backend service | Frontend service |
+| --- | --- | --- |
+| Root Directory | `/backend` | `/frontend` |
+| Config File | `/backend/railway.toml` | `/frontend/railway.toml` |
+| Start | `python -m uvicorn main:app --host 0.0.0.0 --port $PORT` | `npm run start -- --hostname 0.0.0.0 --port $PORT` |
+| Healthcheck | `/api/v1/health` | `/api/backend/health` |
+| Replicas | `1` | `1` |
+| Public domain | **Do not create** | Create the public application domain |
+| Volume | Mount one volume at `/data` | No volume |
+
+Set backend `PORT=8000` for a stable private target and configure the frontend
+server-only URL using Railway reference variables:
+
+```text
+BACKEND_API_URL=http://${{Backend.RAILWAY_PRIVATE_DOMAIN}}:${{Backend.PORT}}
+```
+
+After creating the frontend public domain, set the exact HTTPS origin:
+
+```text
+APP_ORIGIN=https://${{Frontend.RAILWAY_PUBLIC_DOMAIN}}
+```
+
+Private networking is available only at runtime and only between services in
+the same project environment. Keep both services in the same region unless
+cross-region latency is explicitly acceptable. Deploy and verify the backend
+first because the frontend healthcheck validates the private backend connection.
+
+### Required Railway variables
+
+Backend:
+
+```text
+APP_ENV=production
+API_AUTH_MODE=required
+API_DOCS_ENABLED=false
+RATE_LIMIT_ENABLED=true
+DATABASE_PATH=/data/solana-sentinel.db
+BACKEND_API_TOKEN
+SENTINEL_ACCESS_KEY
+DEEPSEEK_API_KEY
+COINGECKO_API_KEY
+SOLANA_RPC_URL
+SOLANA_NETWORK=mainnet-beta
+WATCHLIST_MONITOR_ENABLED=false
+PUBLIC_DEMO_MODE=true
+PORT=8000
+```
+
+Frontend:
+
+```text
+BACKEND_API_URL=http://${{Backend.RAILWAY_PRIVATE_DOMAIN}}:${{Backend.PORT}}
+SENTINEL_AUTH_MODE=required
+BACKEND_API_TOKEN
+SENTINEL_SESSION_SECRET
+APP_ORIGIN=https://${{Frontend.RAILWAY_PUBLIC_DOMAIN}}
+SENTINEL_SESSION_COOKIE_SECURE=true
+PUBLIC_DEMO_MODE=true
+```
+
+`BACKEND_API_TOKEN` must match on both services. `SENTINEL_ACCESS_KEY` and
+`SENTINEL_SESSION_SECRET` must be independent secrets. Supply all credentials
+through Railway variables or a secret manager; never commit values or use a
+`NEXT_PUBLIC_*` name. `PUBLIC_DEMO_MODE` must have the same value on both
+services; set it to `false` when the deployment should remain operator-only.
+
+### SQLite volume and recovery
+
+Attach the backend volume at `/data` and set
+`DATABASE_PATH=/data/solana-sentinel.db`. The application creates its schema
+and parent directory during startup, but it cannot recover records from an
+ephemeral filesystem. If the runtime user cannot write to the mounted volume,
+set Railway's `RAILWAY_RUN_UID=0` for the backend service after reviewing the
+container's user model.
+
+Use exactly one backend replica and one Uvicorn worker. Railway volumes cannot
+be shared across replicas, and the current in-memory sessions, rate limits and
+monitoring locks are not coordinated between processes.
+
+Enable regular Railway volume backups and perform a restore test before
+relying on them. For stronger recovery, retain a periodic SQLite backup outside
+Railway. A restore must target the same Railway project and environment.
+Volume-backed deployments cannot overlap, so expect brief backend downtime
+during redeploys and avoid updating it while a long due-diligence request is
+active.
+
+### Monitoring and request limits
+
+`WATCHLIST_MONITOR_ENABLED=false` seeds new databases with monitoring disabled.
+The persisted monitor setting controls later starts; verify the Watchlists
+monitor endpoint remains disabled after deployment.
+
+Token due diligence may run for 240 seconds in FastAPI and 250 seconds through
+Next.js. Railway public networking permits a request for up to five minutes
+without data transfer, leaving limited headroom for the current synchronous
+workflow. Do not increase the backend due-diligence deadline above the frontend
+proxy deadline without redesigning the workflow.
+
+### Public demo mode
+
+`PUBLIC_DEMO_MODE=false` is the default for local development and operator-only
+deployments. Public hackathon access requires the variable to be enabled on both
+the frontend and backend. The backend still requires the private
+`BACKEND_API_TOKEN`; the token is added only by the Next.js server.
+
+Anonymous requests do not receive an operator session. Instead, the Next.js
+proxy derives the client address from Railway's trusted `X-Real-IP` header,
+strips any browser-supplied demo, proxy or session headers, and signs a fixed
+public-demo principal with the backend token. FastAPI verifies that signature
+before applying the anonymous principal. Arbitrary `X-Forwarded-For`,
+`X-Real-IP`, operator-session or identity headers from the browser are not
+trusted.
+
+Anonymous visitors may use only:
+
+- Sanitized capability status and read-only demo data.
+- Watchtower scans, mint inspection, holder analysis and deterministic detection.
+- Sentinel investigations and token due diligence.
+- Read-only alert, evaluation, investigation, due-diligence and intelligence histories.
+
+Anonymous visitors cannot access watchlist management, monitoring configuration,
+alert lifecycle mutations, settings pages, API documentation or operator-session
+operations. A valid operator session retains the existing full-access workflow.
+
+Default anonymous limits are:
+
+- 30 reads per minute.
+- 3 provider or scan workflows per minute.
+- 2 AI investigations or due-diligence runs per hour.
+- One concurrent anonymous AI workflow.
+- One concurrent anonymous provider scan.
+
+Provider and AI rate limits are keyed by a hash of the signed client IP. These
+limits remain process-local and require the same single backend process and
+replica as operator traffic. Use a dedicated Railway environment and SQLite
+volume for the public demo; do not expose an operator database containing
+private reports or watchlists.
+
 ## Environment Variables
 
 Copy the relevant example file locally and provide credentials only in the ignored local file:
@@ -294,6 +442,12 @@ Copy the relevant example file locally and provide credentials only in the ignor
 | `RATE_LIMIT_LOGIN_ATTEMPTS` | Backend | Login attempts allowed per window |
 | `RATE_LIMIT_LOGIN_WINDOW_SECONDS` | Backend | Login rate-limit window |
 | `RATE_LIMIT_AI_PER_HOUR` | Backend | Combined investigation and due-diligence limit |
+| `PUBLIC_DEMO_MODE` | Both server environments | Enables the explicit anonymous demo principal; defaults to `false` |
+| `PUBLIC_DEMO_RATE_LIMIT_READ_PER_MINUTE` | Backend | Anonymous public-demo read limit |
+| `PUBLIC_DEMO_RATE_LIMIT_PROVIDER_PER_MINUTE` | Backend | Anonymous scan and external-provider limit |
+| `PUBLIC_DEMO_RATE_LIMIT_AI_PER_HOUR` | Backend | Anonymous DeepSeek workflow limit |
+| `PUBLIC_DEMO_MAX_CONCURRENT_AI_REQUESTS` | Backend | Anonymous concurrent AI limit |
+| `PUBLIC_DEMO_MAX_CONCURRENT_PROVIDER_REQUESTS` | Backend | Anonymous concurrent provider-scan limit |
 | `MAXIMUM_CONCURRENT_AI_REQUESTS` | Backend | Maximum simultaneous DeepSeek workflows |
 | `MAXIMUM_CONCURRENT_PROVIDER_REQUESTS` | Backend | Maximum simultaneous external-provider or scan workflows |
 | `MAX_REQUEST_BODY_BYTES` | Backend | Maximum accepted API request-body size |
@@ -355,6 +509,13 @@ Authentication has two layers:
 4. The Next.js server adds `Authorization: Bearer <BACKEND_API_TOKEN>`.
 5. FastAPI verifies both the bearer and the active session before invoking provider clients, scans, AI calls, or database mutations.
 
+When `PUBLIC_DEMO_MODE=true`, the frontend permits an explicit anonymous demo
+principal only on its narrow public-demo allowlist. The Next.js server signs the
+Railway-provided client IP with the backend token, and FastAPI verifies that
+signature before applying anonymous per-IP limits. No arbitrary session or
+identity header is accepted. Watchlist management, monitoring configuration,
+alert lifecycle mutations and the Settings page remain operator-only.
+
 Logout deletes the backend session record, so reusing a copied browser cookie no longer authenticates. Sessions also expire after `SESSION_TTL_SECONDS` and are lost on backend restart. This lightweight single-instance model intentionally does not use a user database.
 
 Only `GET /health` and `GET /api/v1/health` are public. The API root, documentation, data reads, scans, AI workflows, historical intelligence reads and mutations are protected. API documentation is disabled when `APP_ENV=production`.
@@ -371,6 +532,9 @@ Default route limits are:
 - 60 public health requests per minute.
 
 Rate limits are process-local and therefore apply to one backend instance. A multi-instance deployment requires a shared limiter or platform edge limits. Forwarded IP headers are ignored unless the direct peer matches `TRUSTED_PROXY_CIDRS`. Never trust arbitrary `X-Forwarded-For` input.
+
+Public-demo traffic has separate limits and concurrency controls. It does not
+consume operator sessions or inherit unrestricted operator limits.
 
 JSON request bodies are limited to 16 KiB by default. Authentication and limits run before endpoint handlers. The application does not enable wildcard CORS; browsers use same-origin Next.js routes, while the Next.js server makes the private bearer-authenticated backend call.
 
@@ -511,6 +675,11 @@ Holder concentration remains partial because the RPC provider returns only the l
 ## Settings
 
 The Settings workspace reads live, sanitized capability data from the backend. It reports the configured Solana network, RPC hostname, timeout and retry settings, AI provider and model, credential-configured booleans, CoinGecko credential status, SQLite schema version, and implemented service capabilities.
+
+The Overview Market Data card uses the same sanitized capability response. It
+distinguishes CoinGecko configured, not configured and unavailable states.
+"Configured" confirms only that credentials are present; it does not claim that
+CoinGecko is currently operational or that live market metrics were fetched.
 
 API keys, RPC URLs and paths, keypair locations, query parameters and database filesystem paths are never returned to the browser. Configuration remains environment-managed and cannot be changed through the UI.
 

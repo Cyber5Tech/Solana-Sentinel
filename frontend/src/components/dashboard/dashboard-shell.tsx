@@ -72,8 +72,15 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const { authMode, logout } = useOperatorAuth();
   const pathname = usePathname();
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  const publicDemo = authMode === "public_demo";
+  const visibleNavigation = publicDemo
+    ? navigation.filter(
+        (item) => item.href !== "/settings" && item.href !== "/watchlists",
+      )
+    : navigation;
   const activeItem =
-    navigation.find((item) => item.href === pathname) ?? navigation[0];
+    visibleNavigation.find((item) => item.href === pathname) ??
+    visibleNavigation[0];
 
   useEffect(() => {
     if (!mobileNavigationOpen) {
@@ -156,7 +163,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             Security workspace
           </p>
           <nav aria-label="Primary" className="mt-3 space-y-1">
-            {navigation.map((item) => {
+            {visibleNavigation.map((item) => {
               const Icon = item.icon;
               const isActive = item.href === pathname;
 
@@ -221,10 +228,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
               Telemetry mode
             </p>
             <p className="mt-1.5 text-xs font-medium text-slate-300">
-              Interface preview
+              {publicDemo ? "Public demo" : "Interface preview"}
             </p>
             <p className="mt-1 text-[10px] leading-4 text-slate-600">
-              Security data connections are not configured.
+              {publicDemo
+                ? "Anonymous provider and AI actions use stricter limits."
+                : "Security data connections are not configured."}
             </p>
           </div>
         </div>
@@ -254,6 +263,11 @@ export function DashboardShell({ children }: { children: ReactNode }) {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {publicDemo ? (
+                <span className="hidden rounded-full border border-amber-400/15 bg-amber-400/[0.055] px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-amber-200 sm:inline-flex">
+                  Public demo
+                </span>
+              ) : null}
               <Link
                 href="/demo"
                 className="hidden items-center gap-2 rounded-full border border-cyan-400/15 bg-cyan-400/[0.055] px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-cyan-200 transition hover:border-cyan-300/30 hover:bg-cyan-400/[0.09] sm:inline-flex"

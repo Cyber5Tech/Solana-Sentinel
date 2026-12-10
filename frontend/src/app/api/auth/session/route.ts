@@ -23,6 +23,12 @@ export async function GET(request: NextRequest) {
   const config = validateFrontendSecurityConfig();
   const cookie = parseCookie(request.headers.get("cookie"), SESSION_COOKIE_NAME);
   const session = await verifySessionCookie(cookie, config.sessionSecret);
+  if (!session && config.publicDemoMode) {
+    return NextResponse.json(
+      { authenticated: true, auth_mode: "public_demo" },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
   if (!session) return unauthorized();
 
   const headers = getBackendServiceHeaders({
