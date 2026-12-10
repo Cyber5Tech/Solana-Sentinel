@@ -99,8 +99,8 @@ class SecurityConfigTests(TestCase):
             "ai",
         )
         self.assertEqual(
-            _route_class("POST", "/api/v1/threat-intelligence/lookup"),
-            "provider",
+            _route_class("GET", "/api/v1/threat-intelligence/history"),
+            "read",
         )
         self.assertEqual(
             _route_class("POST", "/api/v1/watchlists"),

@@ -57,10 +57,6 @@ class SystemCapabilitiesTests(IsolatedAsyncioTestCase):
                 deepseek_model="deepseek-flash",
                 deepseek_api_key="ai-key-secret",
                 coingecko_api_key="coingecko-key-secret",
-                goplus_enabled=True,
-                goplus_api_key="goplus-key-secret",
-                goplus_app_secret="goplus-app-secret",
-                goplus_api_base_url="https://api.gopluslabs.io",
                 database_path=self.database_path,
             )
         )
@@ -93,23 +89,11 @@ class SystemCapabilitiesTests(IsolatedAsyncioTestCase):
         self.assertTrue(
             payload["coingecko"]["credentials_configured"]
         )
-        self.assertTrue(payload["goplus"]["enabled"])
-        self.assertTrue(payload["goplus"]["credentials_configured"])
-        self.assertEqual(
-            payload["goplus"]["authentication_mode"],
-            "app_credentials",
-        )
-        self.assertEqual(
-            payload["goplus"]["host"],
-            "api.gopluslabs.io",
-        )
-        self.assertEqual(
-            payload["goplus"]["supported_subject_types"],
-            ["mint", "wallet"],
-        )
         self.assertTrue(
-            payload["capabilities"]["external_threat_intelligence"]
+            payload["capabilities"]["threat_intelligence_history"]
         )
+        self.assertNotIn("goplus", payload)
+        self.assertNotIn("rugcheck", payload)
         self.assertEqual(payload["database"]["type"], "sqlite")
         self.assertEqual(payload["database"]["status"], "available")
         self.assertEqual(
@@ -125,8 +109,6 @@ class SystemCapabilitiesTests(IsolatedAsyncioTestCase):
             "query-secret",
             "ai-key-secret",
             "coingecko-key-secret",
-            "goplus-key-secret",
-            "goplus-app-secret",
             "private-database-path-value",
             self.temporary_directory.name,
         ):
@@ -140,10 +122,6 @@ class SystemCapabilitiesTests(IsolatedAsyncioTestCase):
                 solana_rpc_url="https://custom-rpc.example/devnet",
                 deepseek_api_key=None,
                 coingecko_api_key=None,
-                goplus_enabled=False,
-                goplus_api_key=None,
-                goplus_app_secret=None,
-                goplus_access_token=None,
                 database_path=self.database_path,
             )
         )
@@ -156,12 +134,6 @@ class SystemCapabilitiesTests(IsolatedAsyncioTestCase):
         self.assertFalse(
             payload["coingecko"]["credentials_configured"]
         )
-        self.assertFalse(payload["goplus"]["enabled"])
-        self.assertFalse(payload["goplus"]["credentials_configured"])
-        self.assertEqual(
-            payload["goplus"]["authentication_mode"],
-            "unconfigured",
-        )
         self.assertFalse(payload["capabilities"]["sentinel_investigation"])
         self.assertFalse(payload["capabilities"]["token_due_diligence"])
         self.assertFalse(
@@ -173,9 +145,11 @@ class SystemCapabilitiesTests(IsolatedAsyncioTestCase):
             payload["capabilities"]["deterministic_detection"]
         )
         self.assertTrue(payload["capabilities"]["watchlist_management"])
-        self.assertFalse(
-            payload["capabilities"]["external_threat_intelligence"]
+        self.assertTrue(
+            payload["capabilities"]["threat_intelligence_history"]
         )
+        self.assertNotIn("goplus", payload)
+        self.assertNotIn("rugcheck", payload)
 
     async def test_capabilities_endpoint_is_in_openapi_schema(self) -> None:
         application = self.create_test_app(

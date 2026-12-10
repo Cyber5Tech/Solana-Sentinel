@@ -5,6 +5,9 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
+
+import httpx
 
 from api.schemas.due_diligence import DueDiligenceRequest
 from api.schemas.holder_analysis import (
@@ -21,6 +24,13 @@ from api.schemas.mint_inspection import (
     MintExtensionInfo,
     MintInspectionResponse,
     MintInspectionSource,
+)
+from api.schemas.threat_intelligence import (
+    IntelligenceCoverage,
+    IntelligenceProviderAttribution,
+    IntelligenceSubject,
+    ProviderIntelligenceResult,
+    ThreatIntelligenceLookupResponse,
 )
 from api.schemas.watchtower import (
     PoolTransactionCounts,
@@ -300,7 +310,7 @@ def valid_draft(evidence_id: str = "EV-TOKEN-IDENTITY") -> dict:
         ],
         "third_party_observations": [
             {
-                "claim": "No live third-party lookup was performed.",
+                "claim": "Third-party evidence remains conditional.",
                 "evidence_ids": [evidence_id],
             }
         ],
@@ -420,7 +430,6 @@ class DueDiligenceTests(IsolatedAsyncioTestCase):
                 "https://solana-mainnet.g.alchemy.com/v2/never-store-this"
             ),
             deepseek_api_key=None,
-            goplus_enabled=False,
             coingecko_api_key="never-store-this-either",
         )
         self.alert_repository = AlertRepository(self.database_path)
@@ -460,6 +469,223 @@ class DueDiligenceTests(IsolatedAsyncioTestCase):
                 result=market or market_evidence()
             ),
         )
+
+    def seed_historical_observation(
+        self,
+        *,
+        provider_id: str,
+        provider_name: str,
+        status: str,
+    ) -> datetime:
+        retrieved_at = datetime.now(timezone.utc)
+        provider = IntelligenceProviderAttribution(
+            provider_id=provider_id,
+            provider_name=provider_name,
+            attribution_url="https://provider.example/",
+            documentation_url="https://provider.example/docs",
+        )
+        provider_result = ProviderIntelligenceResult(
+            provider=provider,
+            status=status,
+            retrieved_at=retrieved_at,
+            provider_observed_at=None,
+            freshness="unknown",
+            response_hash="a" * 64,
+            provider_code="legacy",
+            provider_message="Historical offline observation.",
+            findings=[],
+            coverage=IntelligenceCoverage(
+                checked_fields=["authority"],
+                unavailable_fields=[],
+                limitations=["Historical provider observation."],
+            ),
+            warnings=[],
+        )
+        response = ThreatIntelligenceLookupResponse(
+            lookup_id="b" * 32,
+            requested_at=retrieved_at,
+            completed_at=retrieved_at,
+            subject=IntelligenceSubject(
+                subject_type="mint",
+                address=MINT,
+                network="mainnet-beta",
+            ),
+            status=status,
+            providers=[provider_result],
+        )
+        self.intelligence_repository.record_success(
+            response.lookup_id,
+            response,
+        )
+        return retrieved_at
+
+    async def test_due_diligence_uses_stored_historical_observation(self) -> None:
+        retrieved_at = self.seed_historical_observation(
+            provider_id="goplus",
+            provider_name="GoPlus Security",
+            status="complete",
+        )
+        draft = valid_draft()
+        draft["third_party_observations"] = [
+            {
+                "claim": "A historical third-party observation was available.",
+                "evidence_ids": ["EV-EXTERNAL-INTELLIGENCE"],
+            }
+        ]
+        service = DueDiligenceService(
+            self.settings,
+            self.alert_repository,
+            self.intelligence_repository,
+            self.report_repository,
+            provider=StubProvider(draft),
+            mint_inspector=StubInspector(result=mint_evidence()),
+            holder_analyzer=StubHolderAnalyzer(result=holder_evidence()),
+            market_scanner=StubMarketScanner(result=market_evidence()),
+        )
+
+        with patch(
+            "httpx.AsyncClient.send",
+            side_effect=AssertionError("no live provider request is allowed"),
+        ):
+            report = await service.investigate(
+                DueDiligenceRequest(
+                    mint_address=MINT,
+                    network="mainnet-beta",
+                )
+            )
+
+        third_party_source = next(
+            source
+            for source in report.collection.sources
+            if source.source == "third_party_intelligence"
+        )
+        self.assertEqual(third_party_source.status, "available")
+        self.assertEqual(third_party_source.observed_at, retrieved_at)
+        evidence = next(
+            item
+            for item in report.evidence_items
+            if item.evidence_id == "EV-EXTERNAL-INTELLIGENCE"
+        )
+        self.assertEqual(evidence.source, "GoPlus Security")
+        self.assertEqual(evidence.data["provider_id"], "goplus")
+        self.assertFalse(evidence.data["live_lookup_performed"])
+        self.assertTrue(evidence.data["historical_only"])
+
+    async def test_due_diligence_preserves_partial_stored_status(self) -> None:
+        self.seed_historical_observation(
+            provider_id="legacy-provider",
+            provider_name="Legacy Provider",
+            status="partial",
+        )
+        report = await self.service().investigate(
+            DueDiligenceRequest(mint_address=MINT, network="mainnet-beta")
+        )
+        source = next(
+            item
+            for item in report.collection.sources
+            if item.source == "third_party_intelligence"
+        )
+        evidence = next(
+            item
+            for item in report.evidence_items
+            if item.evidence_id == "EV-EXTERNAL-INTELLIGENCE"
+        )
+        self.assertEqual(source.status, "partial")
+        self.assertEqual(evidence.data["status"], "partial")
+        self.assertFalse(evidence.data["live_lookup_performed"])
+
+    async def test_due_diligence_preserves_unavailable_stored_status(self) -> None:
+        self.seed_historical_observation(
+            provider_id="legacy-provider",
+            provider_name="Legacy Provider",
+            status="unavailable",
+        )
+        report = await self.service().investigate(
+            DueDiligenceRequest(mint_address=MINT, network="mainnet-beta")
+        )
+        source = next(
+            item
+            for item in report.collection.sources
+            if item.source == "third_party_intelligence"
+        )
+        evidence = next(
+            item
+            for item in report.evidence_items
+            if item.evidence_id == "EV-EXTERNAL-INTELLIGENCE"
+        )
+        self.assertEqual(source.status, "unavailable")
+        self.assertEqual(evidence.data["status"], "unavailable")
+        self.assertFalse(evidence.data["live_lookup_performed"])
+
+    async def test_malformed_stored_observation_is_unavailable(self) -> None:
+        observed_at = datetime.now(timezone.utc)
+        timestamp = observed_at.isoformat().replace("+00:00", "Z")
+        with self.intelligence_repository.database.transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO intelligence_lookups (
+                    id, subject_type, subject_address, network, status,
+                    requested_at, completed_at, error_code,
+                    error_status_code, created_at
+                ) VALUES (?, 'mint', ?, 'mainnet-beta', 'complete',
+                          ?, ?, NULL, NULL, ?)
+                """,
+                ("f" * 32, MINT, timestamp, timestamp, timestamp),
+            )
+            connection.execute(
+                """
+                INSERT INTO intelligence_provider_observations (
+                    lookup_id, provider_id, provider_name, provider_status,
+                    retrieved_at, provider_observed_at, freshness,
+                    response_hash, provider_code, provider_message,
+                    findings_count, response_json
+                ) VALUES (?, 'legacy', 'Legacy Provider', 'complete',
+                          ?, NULL, 'unknown', ?, 'legacy', NULL, 0, ?)
+                """,
+                ("f" * 32, timestamp, "a" * 64, "{malformed-json"),
+            )
+
+        report = await self.service().investigate(
+            DueDiligenceRequest(mint_address=MINT, network="mainnet-beta")
+        )
+        source = next(
+            item
+            for item in report.collection.sources
+            if item.source == "third_party_intelligence"
+        )
+        evidence = next(
+            item
+            for item in report.evidence_items
+            if item.evidence_id == "EV-EXTERNAL-INTELLIGENCE"
+        )
+
+        self.assertEqual(source.status, "unavailable")
+        self.assertEqual(evidence.data["status"], "unavailable")
+        self.assertFalse(evidence.data["live_lookup_performed"])
+        self.assertTrue(
+            any(
+                "could not be read safely" in warning
+                for warning in evidence.data["limitations"]
+            )
+        )
+
+    async def test_due_diligence_marks_absent_history_not_evaluated(self) -> None:
+        report = await self.service().investigate(
+            DueDiligenceRequest(mint_address=MINT, network="mainnet-beta")
+        )
+        source = next(
+            item
+            for item in report.collection.sources
+            if item.source == "third_party_intelligence"
+        )
+        evidence = next(
+            item
+            for item in report.evidence_items
+            if item.evidence_id == "EV-EXTERNAL-INTELLIGENCE"
+        )
+        self.assertEqual(source.status, "not_evaluated")
+        self.assertEqual(evidence.data["status"], "not_evaluated")
+        self.assertFalse(evidence.data["live_lookup_performed"])
 
     async def test_successful_workflow_uses_all_existing_services(self) -> None:
         provider = StubProvider()
@@ -553,7 +779,6 @@ class DueDiligenceTests(IsolatedAsyncioTestCase):
             solana_network="devnet",
             solana_rpc_url="https://api.devnet.solana.com",
             deepseek_api_key=None,
-            goplus_enabled=False,
         )
         alert_repository = AlertRepository(self.database_path)
         service = DueDiligenceService(
@@ -649,6 +874,12 @@ class DueDiligenceTests(IsolatedAsyncioTestCase):
             if source.source == "coingecko_onchain"
         )
         self.assertEqual(coingecko.status, "not_evaluated")
+        third_party = next(
+            source
+            for source in report.collection.sources
+            if source.source == "third_party_intelligence"
+        )
+        self.assertEqual(third_party.status, "not_evaluated")
         self.assertTrue(
             any(
                 "Mainnet Beta-only" in warning

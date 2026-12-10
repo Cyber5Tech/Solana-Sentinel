@@ -210,7 +210,6 @@ def _route_class(method: str, path: str) -> str:
         return "ai"
     if method == "POST" and (
         path in {
-            "/api/v1/threat-intelligence/lookup",
             "/api/v1/watchtower/detect",
             "/api/v1/watchtower/holders",
             "/api/v1/watchtower/inspect-mint",

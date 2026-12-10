@@ -24,10 +24,12 @@ configuration on both the Next.js and FastAPI sides. Use HTTPS, the exact public
 Production must fail closed when required authentication settings are missing,
 weak or left in local-bypass mode.
 
-GoPlus must remain disabled until its authentication flow is independently
-verified. Automated watchlist monitoring must remain disabled unless its
-targets, network assignments and polling configuration have been reviewed and
-monitoring is deliberately enabled.
+Token-security provider integrations are not active. The Threat Intelligence
+workspace is read only and exposes only historical stored observations. Do not
+add credentials to frontend code, query strings, logs or public configuration.
+Automated watchlist monitoring must remain disabled unless its targets, network
+assignments and polling configuration have been reviewed and monitoring is
+deliberately enabled.
 
 ## Single-Instance Architecture
 

@@ -65,15 +65,6 @@ class Settings(BaseSettings):
     coingecko_api_key: str | None = None
     coingecko_api_base_url: str = "https://pro-api.coingecko.com/api/v3"
     coingecko_timeout_seconds: float = Field(default=10.0, gt=0, le=30)
-    goplus_enabled: bool = False
-    goplus_api_key: str | None = None
-    goplus_app_secret: str | None = None
-    goplus_access_token: str | None = None
-    goplus_api_base_url: str = "https://api.gopluslabs.io"
-    goplus_timeout_seconds: float = Field(default=10.0, gt=0, le=30)
-    goplus_max_attempts: int = Field(default=2, ge=1, le=3)
-    goplus_retry_base_seconds: float = Field(default=0.5, ge=0.1, le=2)
-    goplus_retry_max_seconds: float = Field(default=2.0, ge=0.5, le=5)
     solana_network: Literal["devnet", "mainnet-beta", "testnet", "custom"] = (
         "mainnet-beta"
     )
@@ -151,9 +142,6 @@ class Settings(BaseSettings):
     @field_validator(
         "coingecko_api_key",
         "deepseek_api_key",
-        "goplus_api_key",
-        "goplus_app_secret",
-        "goplus_access_token",
         "backend_api_token",
         "sentinel_access_key",
         mode="before",
@@ -191,16 +179,6 @@ class Settings(BaseSettings):
         if not value:
             raise ValueError("DEEPSEEK_MODEL must not be blank.")
         return value
-
-    @field_validator("goplus_api_base_url")
-    @classmethod
-    def validate_goplus_base_url(cls, value: str) -> str:
-        parsed = urlsplit(value)
-        if parsed.scheme != "https" or parsed.hostname != "api.gopluslabs.io":
-            raise ValueError(
-                "GOPLUS_API_BASE_URL must use https://api.gopluslabs.io."
-            )
-        return value.rstrip("/")
 
     @model_validator(mode="after")
     def validate_solana_network_matches_rpc(self) -> "Settings":
@@ -275,15 +253,6 @@ class Settings(BaseSettings):
                 )
 
         return self
-
-    @property
-    def goplus_authentication_mode(self) -> str:
-        if self.goplus_access_token:
-            return "access_token"
-        if self.goplus_api_key and self.goplus_app_secret:
-            return "app_credentials"
-        return "unconfigured"
-
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,9 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
-
-from watchtower.addresses import normalize_solana_address
+from pydantic import BaseModel, Field
 
 IntelligenceSubjectType = Literal["mint", "wallet"]
 IntelligenceNetwork = Literal["mainnet-beta"]
@@ -14,6 +12,7 @@ IntelligenceFindingsCategory = Literal[
     "token_extension",
     "holder_concentration",
     "liquidity",
+    "insider_network",
     "address_reputation",
     "malicious_activity",
     "phishing",
@@ -21,24 +20,6 @@ IntelligenceFindingsCategory = Literal[
     "program_reputation",
     "provider_context",
 ]
-
-
-class ThreatIntelligenceLookupRequest(BaseModel):
-    subject_type: IntelligenceSubjectType
-    address: str = Field(min_length=32, max_length=44)
-    network: IntelligenceNetwork = "mainnet-beta"
-
-    @field_validator("address", mode="before")
-    @classmethod
-    def strip_address(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
-
-    @field_validator("address")
-    @classmethod
-    def validate_address(cls, value: str) -> str:
-        return normalize_solana_address(value)
-
-
 class IntelligenceSubject(BaseModel):
     subject_type: IntelligenceSubjectType
     address: str
@@ -132,31 +113,3 @@ class IntelligenceLookupDetailResponse(BaseModel):
     summary: IntelligenceHistorySummary
     result: ThreatIntelligenceLookupResponse | None
     error: IntelligenceErrorDetail | None
-
-
-class IntelligenceProviderStatus(BaseModel):
-    provider_id: str
-    provider_name: str
-    enabled: bool
-    configured: bool
-    authentication_mode: Literal[
-        "access_token",
-        "app_credentials",
-        "unconfigured",
-    ]
-    live_status: Literal[
-        "operational",
-        "degraded",
-        "configured_unverified",
-        "unconfigured",
-    ]
-    supported_subject_types: list[IntelligenceSubjectType]
-    last_success_at: datetime | None
-    last_failure_at: datetime | None
-    last_provider_code: str | None
-    last_provider_message: str | None
-    known_limitations: list[str] = Field(default_factory=list)
-
-
-class IntelligenceProvidersResponse(BaseModel):
-    items: list[IntelligenceProviderStatus]

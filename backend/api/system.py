@@ -27,9 +27,6 @@ def get_capabilities(request: Request) -> SystemCapabilitiesResponse:
     rpc_host = urlsplit(settings.solana_rpc_url).hostname
     ai_configured = bool(settings.deepseek_api_key)
     coingecko_configured = bool(settings.coingecko_api_key)
-    goplus_authentication_mode = settings.goplus_authentication_mode
-    goplus_configured = goplus_authentication_mode != "unconfigured"
-    goplus_available = settings.goplus_enabled and goplus_configured
 
     return SystemCapabilitiesResponse(
         application={
@@ -56,16 +53,6 @@ def get_capabilities(request: Request) -> SystemCapabilitiesResponse:
             "credentials_configured": coingecko_configured,
             "timeout_seconds": settings.coingecko_timeout_seconds,
         },
-        goplus={
-            "enabled": settings.goplus_enabled,
-            "credentials_configured": goplus_configured,
-            "authentication_mode": goplus_authentication_mode,
-            "host": urlsplit(settings.goplus_api_base_url).hostname
-            or "unknown",
-            "timeout_seconds": settings.goplus_timeout_seconds,
-            "max_attempts": settings.goplus_max_attempts,
-            "supported_subject_types": ["mint", "wallet"],
-        },
         database={
             "type": "sqlite",
             "status": "available",
@@ -81,6 +68,6 @@ def get_capabilities(request: Request) -> SystemCapabilitiesResponse:
             "token_due_diligence": ai_configured,
             "investigation_history": True,
             "watchlist_management": True,
-            "external_threat_intelligence": goplus_available,
+            "threat_intelligence_history": True,
         },
     )

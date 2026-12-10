@@ -861,7 +861,10 @@ export function TokenDueDiligence() {
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[10px] leading-4 text-slate-600">
           <span>CoinGecko is queried only on Mainnet Beta.</span>
           <span>Holder coverage is explicitly labelled.</span>
-          <span>No GoPlus request is made.</span>
+          <span>
+            Third-party intelligence is read only from stored historical
+            observations.
+          </span>
           <span>Launch is always explicit.</span>
         </div>
         {capabilitiesError ? (

@@ -248,7 +248,11 @@ class DueDiligenceService:
                 "Stored alert correlation could not be read."
             )
 
-        third_party_context, third_party_status = self._third_party_context(
+        (
+            third_party_context,
+            third_party_status,
+            third_party_observed_at,
+        ) = self._third_party_context(
             request.mint_address,
             request.network,
         )
@@ -263,6 +267,7 @@ class DueDiligenceService:
             evaluation=persisted_evaluation,
             correlated_alerts=correlated,
             third_party_context=third_party_context,
+            third_party_observed_at=third_party_observed_at,
         )
 
         provider = self.provider or DeepSeekProvider(self.settings)
@@ -320,6 +325,7 @@ class DueDiligenceService:
                 evaluation=evaluation,
                 correlated_alert_count=correlated.alert_count,
                 third_party_status=third_party_status,
+                third_party_observed_at=third_party_observed_at,
                 source_errors=source_errors,
             ),
             warnings=market_warnings,
@@ -368,30 +374,19 @@ class DueDiligenceService:
         self,
         mint_address: str,
         network: str,
-    ) -> tuple[dict[str, Any], str]:
-        configured = self.settings.goplus_authentication_mode != "unconfigured"
-        enabled = self.settings.goplus_enabled
+    ) -> tuple[dict[str, Any], str, datetime | None]:
         context: dict[str, Any] = {
-            "provider": "GoPlus Security",
-            "enabled": enabled,
-            "configured": configured,
-            "authentication_mode": self.settings.goplus_authentication_mode,
+            "status": "not_evaluated",
+            "historical_only": True,
             "live_lookup_performed": False,
         }
         if network != "mainnet-beta":
             context["status"] = "not_available_for_network"
             context["limitations"] = [
                 "External threat intelligence currently supports Mainnet "
-                "Beta only."
+                "Beta historical observations only."
             ]
-            return context, "not_evaluated"
-        if not enabled or not configured:
-            context["status"] = "not_configured"
-            context["limitations"] = [
-                "No stored third-party observation is available because "
-                "GoPlus is disabled or unconfigured."
-            ]
-            return context, "unavailable"
+            return context, "not_evaluated", None
 
         try:
             history = self.intelligence_repository.list_lookups(
@@ -401,18 +396,17 @@ class DueDiligenceService:
                 offset=0,
             )
             if not history.items:
-                context["status"] = "configured_unverified"
                 context["limitations"] = [
-                    "No stored GoPlus lookup exists for this mint. This "
-                    "workflow does not initiate a live provider request."
+                    "No stored third-party observation exists for this mint. "
+                    "No live provider request was made."
                 ]
-                return context, "not_evaluated"
+                return context, "not_evaluated", None
 
             summary = history.items[0]
-            detail = self.intelligence_repository.get_lookup(summary.lookup_id)
             context.update(
                 {
-                    "status": summary.status,
+                    "provider": summary.provider_name,
+                    "provider_id": summary.provider_id,
                     "lookup_id": summary.lookup_id,
                     "provider_code": summary.provider_code,
                     "provider_message": summary.provider_message,
@@ -422,32 +416,78 @@ class DueDiligenceService:
                     "completed_at": summary.completed_at.isoformat(),
                 }
             )
-            if detail is not None and detail.result is not None:
-                provider_result = detail.result.providers[0]
-                context["findings"] = [
-                    {
-                        "code": finding.code,
-                        "label": finding.label,
-                        "description": finding.description,
-                        "severity": finding.severity,
-                        "claim_type": finding.claim_type,
-                    }
-                    for finding in provider_result.findings[:10]
-                ]
-                context["coverage"] = provider_result.coverage.model_dump(
-                    mode="json"
-                )
-            if summary.status == "unavailable":
-                return context, "unavailable"
-            if summary.status == "partial":
-                return context, "partial"
-            return context, "available"
-        except (ThreatIntelligenceError, IndexError, AttributeError):
+            detail = self.intelligence_repository.get_lookup(summary.lookup_id)
+        except ThreatIntelligenceError:
             context["status"] = "unavailable"
             context["limitations"] = [
-                "Stored third-party intelligence could not be read."
+                "The stored third-party observation could not be read safely. "
+                "No live provider request was made."
             ]
-            return context, "unavailable"
+            return context, "unavailable", None
+
+        if detail is None:
+            context["status"] = "unavailable"
+            context["limitations"] = [
+                "The stored third-party observation could not be found."
+            ]
+            return context, "unavailable", summary.completed_at
+
+        if detail.result is None or not detail.result.providers:
+            context["status"] = "unavailable"
+            context["limitations"] = [
+                "The stored third-party observation contains no usable "
+                "provider evidence."
+            ]
+            return context, "unavailable", summary.completed_at
+
+        provider_result = detail.result.providers[0]
+        context.update({
+            "status": provider_result.status,
+            "provider_attribution_url": (
+                provider_result.provider.attribution_url
+            ),
+            "provider_documentation_url": (
+                provider_result.provider.documentation_url
+            ),
+            "retrieved_at": provider_result.retrieved_at.isoformat(),
+            "provider_observed_at": (
+                provider_result.provider_observed_at.isoformat()
+                if provider_result.provider_observed_at is not None
+                else None
+            ),
+            "freshness": provider_result.freshness,
+            "provider_risk_score": provider_result.provider_risk_score,
+            "risk_score_scale": provider_result.risk_score_scale,
+            "findings_count": len(provider_result.findings),
+            "findings": [
+                {
+                    "category": finding.category,
+                    "code": finding.code,
+                    "label": finding.label,
+                    "description": finding.description,
+                    "severity": finding.severity,
+                    "value": finding.value,
+                    "claim_type": finding.claim_type,
+                    "confidence": finding.confidence,
+                    "source_pointer": finding.source_pointer,
+                    "observed_at": (
+                        finding.observed_at.isoformat()
+                        if finding.observed_at is not None
+                        else None
+                    ),
+                }
+                for finding in provider_result.findings[:20]
+            ],
+            "coverage": provider_result.coverage.model_dump(mode="json"),
+            "warnings": provider_result.warnings,
+            "verdict": detail.result.verdict,
+        })
+        source_status = {
+            "complete": "available",
+            "partial": "partial",
+            "unavailable": "unavailable",
+        }[provider_result.status]
+        return context, source_status, provider_result.retrieved_at
 
     @staticmethod
     async def _capture(
@@ -473,6 +513,7 @@ class DueDiligenceService:
         evaluation,
         correlated_alert_count: int,
         third_party_status: str,
+        third_party_observed_at: datetime | None,
         source_errors: dict[str, str],
     ) -> list[DueDiligenceSourceStatus]:
         coingecko_status = (
@@ -556,10 +597,11 @@ class DueDiligenceService:
             DueDiligenceSourceStatus(
                 source="third_party_intelligence",
                 status=third_party_status,
-                observed_at=None,
+                observed_at=third_party_observed_at,
                 network=self.settings.solana_network,
                 warnings=[
-                    "No live GoPlus request is made by due diligence."
+                    "Third-party intelligence is read only from stored "
+                    "historical observations. No live provider request is made."
                 ],
             ),
         ]

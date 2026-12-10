@@ -102,35 +102,3 @@ export interface IntelligenceLookupDetailResponse {
     provider_message: string | null;
   } | null;
 }
-
-export interface IntelligenceProviderStatus {
-  provider_id: string;
-  provider_name: string;
-  enabled: boolean;
-  configured: boolean;
-  authentication_mode:
-    | "access_token"
-    | "app_credentials"
-    | "unconfigured";
-  live_status:
-    | "operational"
-    | "degraded"
-    | "configured_unverified"
-    | "unconfigured";
-  supported_subject_types: IntelligenceSubjectType[];
-  last_success_at: string | null;
-  last_failure_at: string | null;
-  last_provider_code: string | null;
-  last_provider_message: string | null;
-  known_limitations: string[];
-}
-
-export interface IntelligenceProvidersResponse {
-  items: IntelligenceProviderStatus[];
-}
-
-export interface IntelligenceLookupInput {
-  subject_type: IntelligenceSubjectType;
-  address: string;
-  network: "mainnet-beta";
-}

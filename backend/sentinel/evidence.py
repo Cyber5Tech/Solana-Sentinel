@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from api.schemas.alerts import (
@@ -187,6 +188,7 @@ def build_due_diligence_packet(
     evaluation: DetectionEvaluationRecord,
     correlated_alerts: EvaluationAlertCorrelation,
     third_party_context: dict[str, Any],
+    third_party_observed_at: datetime | None,
 ) -> EvidencePacket:
     """Build a provenance-rich packet for one token due-diligence run."""
 
@@ -474,15 +476,21 @@ def build_due_diligence_packet(
         _dd_item(
             "EV-EXTERNAL-INTELLIGENCE",
             "third_party_intelligence",
-            "External intelligence configuration and stored observations",
-            evaluation.observed_at,
+            str(
+                third_party_context.get(
+                    "provider",
+                    "External intelligence",
+                )
+            ),
+            third_party_observed_at or evaluation.observed_at,
             network,
             {
                 **third_party_context,
                 "attribution_notice": (
                     "Third-party claims are separate from direct Solana RPC "
-                    "and Watchtower evidence. No live provider request is "
-                    "made by this due-diligence workflow."
+                    "and Watchtower evidence, are read only from historical "
+                    "stored observations, and do not create an automatic "
+                    "verdict."
                 ),
             },
         )

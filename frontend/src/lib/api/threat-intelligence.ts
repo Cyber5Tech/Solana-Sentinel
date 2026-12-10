@@ -1,14 +1,10 @@
 import type {
   IntelligenceHistoryListResponse,
   IntelligenceLookupDetailResponse,
-  IntelligenceLookupInput,
-  IntelligenceProvidersResponse,
-  ThreatIntelligenceLookupResponse,
 } from "./threat-intelligence-types";
 import { getProtectedBackendHeaders } from "./backend-auth";
 
 const PATH = "/api/v1/threat-intelligence";
-const LOOKUP_TIMEOUT_MS = 30_000;
 const DEFAULT_TIMEOUT_MS = 12_000;
 
 export class BackendThreatIntelligenceError extends Error {
@@ -88,10 +84,6 @@ async function request<T>(
   }
 }
 
-export function listBackendIntelligenceProviders(): Promise<IntelligenceProvidersResponse> {
-  return request<IntelligenceProvidersResponse>(`${PATH}/providers`);
-}
-
 export function listBackendIntelligenceHistory(parameters?: {
   subject_type?: string;
   address?: string;
@@ -116,19 +108,5 @@ export function getBackendIntelligenceLookup(
 ): Promise<IntelligenceLookupDetailResponse> {
   return request<IntelligenceLookupDetailResponse>(
     `${PATH}/history/${encodeURIComponent(lookupId)}`,
-  );
-}
-
-export function runBackendIntelligenceLookup(
-  input: IntelligenceLookupInput,
-): Promise<ThreatIntelligenceLookupResponse> {
-  return request<ThreatIntelligenceLookupResponse>(
-    `${PATH}/lookup`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    },
-    LOOKUP_TIMEOUT_MS,
   );
 }

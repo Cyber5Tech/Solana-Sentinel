@@ -31,20 +31,6 @@ class CoinGeckoCapabilities(BaseModel):
     timeout_seconds: float
 
 
-class GoPlusCapabilities(BaseModel):
-    enabled: bool
-    credentials_configured: bool
-    authentication_mode: Literal[
-        "access_token",
-        "app_credentials",
-        "unconfigured",
-    ]
-    host: str
-    timeout_seconds: float
-    max_attempts: int
-    supported_subject_types: list[Literal["mint", "wallet"]]
-
-
 class DatabaseCapabilities(BaseModel):
     type: Literal["sqlite"] = "sqlite"
     status: Literal["available"] = "available"
@@ -61,7 +47,7 @@ class ServiceCapabilities(BaseModel):
     token_due_diligence: bool
     investigation_history: bool
     watchlist_management: bool
-    external_threat_intelligence: bool
+    threat_intelligence_history: bool
 
 
 class SystemCapabilitiesResponse(BaseModel):
@@ -69,7 +55,6 @@ class SystemCapabilitiesResponse(BaseModel):
     rpc: RpcCapabilities
     ai: AICapabilities
     coingecko: CoinGeckoCapabilities
-    goplus: GoPlusCapabilities
     database: DatabaseCapabilities
     capabilities: ServiceCapabilities
 

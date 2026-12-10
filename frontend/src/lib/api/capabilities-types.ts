@@ -28,19 +28,6 @@ export interface CoinGeckoCapabilities {
   timeout_seconds: number;
 }
 
-export interface GoPlusCapabilities {
-  enabled: boolean;
-  credentials_configured: boolean;
-  authentication_mode:
-    | "access_token"
-    | "app_credentials"
-    | "unconfigured";
-  host: string;
-  timeout_seconds: number;
-  max_attempts: number;
-  supported_subject_types: Array<"mint" | "wallet">;
-}
-
 export interface DatabaseCapabilities {
   type: "sqlite";
   status: "available";
@@ -57,7 +44,7 @@ export interface ServiceCapabilities {
   token_due_diligence: boolean;
   investigation_history: boolean;
   watchlist_management: boolean;
-  external_threat_intelligence: boolean;
+  threat_intelligence_history: boolean;
 }
 
 export interface SystemCapabilitiesResponse {
@@ -65,7 +52,6 @@ export interface SystemCapabilitiesResponse {
   rpc: RpcCapabilities;
   ai: AICapabilities;
   coingecko: CoinGeckoCapabilities;
-  goplus: GoPlusCapabilities;
   database: DatabaseCapabilities;
   capabilities: ServiceCapabilities;
 }

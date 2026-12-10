@@ -39,7 +39,6 @@ function isCapabilitiesResponse(
   const rpc = payload.rpc as Record<string, unknown> | undefined;
   const ai = payload.ai as Record<string, unknown> | undefined;
   const coingecko = payload.coingecko as Record<string, unknown> | undefined;
-  const goplus = payload.goplus as Record<string, unknown> | undefined;
   const database = payload.database as Record<string, unknown> | undefined;
   const capabilities = payload.capabilities as
     | Record<string, unknown>
@@ -57,13 +56,6 @@ function isCapabilitiesResponse(
     typeof ai.model === "string" &&
     typeof ai.credentials_configured === "boolean" &&
     typeof coingecko?.credentials_configured === "boolean" &&
-    typeof goplus?.enabled === "boolean" &&
-    typeof goplus.credentials_configured === "boolean" &&
-    typeof goplus.authentication_mode === "string" &&
-    typeof goplus.host === "string" &&
-    typeof goplus.timeout_seconds === "number" &&
-    typeof goplus.max_attempts === "number" &&
-    Array.isArray(goplus.supported_subject_types) &&
     typeof database?.type === "string" &&
     typeof database.status === "string" &&
     typeof database.schema_version === "number" &&
@@ -76,7 +68,7 @@ function isCapabilitiesResponse(
     typeof capabilities.token_due_diligence === "boolean" &&
     typeof capabilities.investigation_history === "boolean" &&
     typeof capabilities.watchlist_management === "boolean" &&
-    typeof capabilities.external_threat_intelligence === "boolean"
+    typeof capabilities.threat_intelligence_history === "boolean"
   );
 }
 

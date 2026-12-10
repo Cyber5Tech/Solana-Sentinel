@@ -185,8 +185,8 @@ export function SystemCapabilities() {
           "Not implemented",
         ],
         [
-          "External threat intelligence",
-          capabilities.capabilities.external_threat_intelligence,
+          "Threat intelligence history",
+          capabilities.capabilities.threat_intelligence_history,
           "Available",
           "Not implemented",
         ],
@@ -364,56 +364,6 @@ export function SystemCapabilities() {
                 </dl>
               </section>
             </div>
-
-            <section>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <IntelligenceIcon className="h-4 w-4 text-amber-300" />
-                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-                    External threat intelligence
-                  </h3>
-                </div>
-                <StatusBadge
-                  active={
-                    capabilities.goplus.enabled &&
-                    capabilities.goplus.credentials_configured
-                  }
-                  activeLabel="GoPlus ready"
-                  inactiveLabel="GoPlus unavailable"
-                />
-              </div>
-              <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <InfoCard label="Provider" value="GoPlus Security" />
-                <InfoCard
-                  label="Authentication"
-                  value={capabilities.goplus.authentication_mode.replaceAll(
-                    "_",
-                    " ",
-                  )}
-                />
-                <InfoCard
-                  label="Sanitized host"
-                  value={capabilities.goplus.host}
-                />
-                <InfoCard
-                  label="Subject types"
-                  value={capabilities.goplus.supported_subject_types.join(
-                    ", ",
-                  )}
-                />
-                <InfoCard
-                  label="Request timeout"
-                  value={formatSeconds(
-                    capabilities.goplus.timeout_seconds,
-                  )}
-                />
-              </dl>
-              <p className="mt-2 text-[9px] leading-4 text-slate-600">
-                GoPlus findings are third-party claims. External evidence
-                currently supports Mainnet Beta only and does not create an
-                automatic security verdict.
-              </p>
-            </section>
 
             <section>
               <h3 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">

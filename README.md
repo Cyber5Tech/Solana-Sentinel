@@ -18,7 +18,7 @@ The current repository provides a versioned FastAPI health API, CoinGecko and So
 | `backend/watchtower/` | Python | Token, holder, and mint evidence collection |
 | `backend/watchlists/` | Python | Persistent monitoring management and on-demand scan orchestration |
 | `backend/sentinel/` | Python | Evidence selection, provider adapters, prompt boundaries and validated AI-assisted investigations |
-| `backend/threat_intelligence/` | Python | Provider-neutral external intelligence adapters and normalization |
+| `backend/threat_intelligence/` | Python | Provider-neutral historical intelligence schemas and storage errors |
 | `backend/detection/` | Python | Deterministic threat detection rules |
 | `backend/security/` | Python | Authentication, session revocation, rate limiting and request-safety controls |
 | `backend/storage/` | Python, SQLite | Persistent evaluations, alerts, investigations, watchlists and monitoring history |
@@ -332,15 +332,6 @@ Copy the relevant example file locally and provide credentials only in the ignor
 | `COINGECKO_API_KEY` | Backend only | CoinGecko Onchain authentication |
 | `COINGECKO_API_BASE_URL` | Backend only | Official CoinGecko API base URL |
 | `COINGECKO_TIMEOUT_SECONDS` | Backend only | Upstream request timeout |
-| `GOPLUS_ENABLED` | Backend only | Enables GoPlus adapters; must remain `false` in public deployment until authentication is verified |
-| `GOPLUS_API_KEY` | Backend only | GoPlus app key used for access-token exchange |
-| `GOPLUS_APP_SECRET` | Backend only | GoPlus app secret used to sign the access-token request |
-| `GOPLUS_ACCESS_TOKEN` | Backend only | Optional pre-issued GoPlus access token |
-| `GOPLUS_API_BASE_URL` | Backend only | Official `https://api.gopluslabs.io` base URL |
-| `GOPLUS_TIMEOUT_SECONDS` | Backend only | GoPlus request timeout |
-| `GOPLUS_MAX_ATTEMPTS` | Backend only | Bounded transient-failure attempts, from 1–3 |
-| `GOPLUS_RETRY_BASE_SECONDS` | Backend only | Exponential retry backoff base |
-| `GOPLUS_RETRY_MAX_SECONDS` | Backend only | Maximum bounded retry delay |
 | `LOG_LEVEL` | Backend | Backend logging verbosity |
 | `BACKEND_API_URL` | Frontend server | Server-only FastAPI base URL |
 | `SENTINEL_AUTH_MODE` | Frontend server | `local` for development or `required` for public deployment |
@@ -350,7 +341,7 @@ Copy the relevant example file locally and provide credentials only in the ignor
 | `SENTINEL_SESSION_COOKIE_SECURE` | Frontend server | Must remain true in production |
 | `HOLDER_ANALYSIS_PROXY_TIMEOUT_MS` | Frontend server | Holder proxy deadline, constrained above the backend deadline |
 
-The API foundation consumes `SERVICE_NAME`, `APP_NAME`, `APP_VERSION`, `APP_ENV`, and `LOG_LEVEL`. Watchtower consumes the server-only CoinGecko and Solana RPC settings. Sentinel consumes DeepSeek configuration only in the backend. GoPlus credentials are backend-only. The frontend uses server-only proxy configuration, so backend, Alchemy, CoinGecko, GoPlus and DeepSeek credentials are not included in browser bundles.
+The API foundation consumes `SERVICE_NAME`, `APP_NAME`, `APP_VERSION`, `APP_ENV`, and `LOG_LEVEL`. Watchtower consumes the server-only CoinGecko and Solana RPC settings. Sentinel consumes DeepSeek configuration only in the backend. Third-party intelligence is historical and read-only; no token-security provider credentials are required. The frontend uses server-only proxy configuration, so backend, Alchemy, CoinGecko and DeepSeek credentials are not included in browser bundles.
 
 ## Public Deployment Security
 
@@ -366,7 +357,7 @@ Authentication has two layers:
 
 Logout deletes the backend session record, so reusing a copied browser cookie no longer authenticates. Sessions also expire after `SESSION_TTL_SECONDS` and are lost on backend restart. This lightweight single-instance model intentionally does not use a user database.
 
-Only `GET /health` and `GET /api/v1/health` are public. The API root, documentation, data reads, scans, AI workflows, provider lookups and mutations are protected. API documentation is disabled when `APP_ENV=production`.
+Only `GET /health` and `GET /api/v1/health` are public. The API root, documentation, data reads, scans, AI workflows, historical intelligence reads and mutations are protected. API documentation is disabled when `APP_ENV=production`.
 
 Default route limits are:
 
@@ -396,7 +387,7 @@ for the public-release security requirements.
 ## Security Practices
 
 - Never commit `.env`, private keys, seed phrases, API keys, or wallet keypair JSON files.
-- Never expose `COINGECKO_API_KEY`, `GOPLUS_API_KEY`, `GOPLUS_APP_SECRET`, `GOPLUS_ACCESS_TOKEN` or `DEEPSEEK_API_KEY` through a `NEXT_PUBLIC_*` variable.
+- Never expose `COINGECKO_API_KEY` or `DEEPSEEK_API_KEY` through a `NEXT_PUBLIC_*` variable.
 - Remember that every `NEXT_PUBLIC_*` value is included in the browser bundle.
 - Use dedicated, least-privileged credentials and read-only Solana RPC access where possible.
 - Validate all external API responses and label verified evidence separately from AI-generated hypotheses.
@@ -491,11 +482,11 @@ The scheduler is intended for one backend process. Multiple Uvicorn/Gunicorn wor
 
 Phase 4 exposes the existing evaluation correlation explicitly on every scan snapshot. Mint scans store an indexed `detection_evaluation_id`, expose network context, and return only alerts connected through `alert_observations` for the same evaluation, mint and network. Scan evidence remains immutable: later alert lifecycle updates change the current alert summary but never rewrite the original snapshot, warnings or provenance. The Watchlists details view shows correlated alert rule versions, first/last observation times and explicit actions to open Alert Management or preselect the alert in Sentinel. Sentinel still requires an explicit Run Sentinel action and never starts automatically.
 
-Phase 5A adds provider-neutral external intelligence contracts and GoPlus Solana mint and wallet adapters. The documented authentication flow exchanges the app key and app secret for a short-lived access token through `POST /api/v1/token`; a pre-issued token can instead be configured directly. External lookups are restricted to Mainnet Beta, validate Solana public keys before contacting the provider, keep all GoPlus credentials on the backend, and return normalized findings explicitly marked as third-party claims. Provider risk data never creates an automatic malicious or safe verdict. The interactive Threat Intelligence workspace is implemented in Phase 5B. GoPlus credentials and adapters exist, but authentication remains unverified, so GoPlus must not be described as operational and `GOPLUS_ENABLED` must remain `false` in public deployment until that issue is resolved.
+Phase 5 introduced provider-neutral external intelligence contracts, schema-version 6 observation history and the interactive Threat Intelligence workspace. Historical observations preserve provider attribution, retrieval time, response hashes, coverage, findings and explicit limitations. Third-party claims remain separate from Watchtower evidence and never create an automatic malicious or safe verdict.
 
-Phase 5B adds the interactive Threat Intelligence workspace and schema version 6 lookup history. Successful, partial and unavailable provider attempts are persisted as immutable normalized observations. The workspace validates Solana addresses before submission, separates credentials-configured state from live provider health, displays provider attribution and coverage, and keeps external claims clearly distinct from Watchtower evidence. GoPlus `4012` signature failures are shown as a known degraded/unverified provider condition rather than an operational status.
+Active token-security provider integrations have been removed. The Threat Intelligence workspace is now a protected, read-only browser for historical observations. It supports subject, address and status filters and renders stored provider attribution and provenance without exposing any provider credential, health control or live lookup form.
 
-Phase 6 adds `/demo`, a responsive seven-step hackathon walkthrough built around the real Devnet mint `4rXmMRPR8ywSENLydegCPGKVsBDj7ytETqVSweQats42`. Demo Mode is a Devnet secondary-environment workflow and should be used after deliberately switching the backend to Devnet. It must not be presented as a Mainnet live scan. A public Mainnet deployment should focus the walkthrough on the explicitly launched Token Due Diligence workflow, or use a separate Devnet deployment for the Devnet demo. Demo Mode reads existing SQLite records first, supports explicit mint inspection and Watchtower detection actions, displays real persistent alert and Sentinel investigation references, and makes the current GoPlus `4012` condition visible without issuing a provider request. The demo aggregation endpoint is read-only and never seeds alerts, investigations or external findings.
+Phase 6 adds `/demo`, a responsive seven-step hackathon walkthrough built around the real Devnet mint `4rXmMRPR8ywSENLydegCPGKVsBDj7ytETqVSweQats42`. Demo Mode is a Devnet secondary-environment workflow and should be used after deliberately switching the backend to Devnet. It must not be presented as a Mainnet live scan. A public Mainnet deployment should focus the walkthrough on the explicitly launched Token Due Diligence workflow, or use a separate Devnet deployment for the Devnet demo. Demo Mode reads existing SQLite records first, supports explicit mint inspection and Watchtower detection actions, displays real persistent alert and Sentinel investigation references, and links to historical intelligence records without issuing a provider request. The demo aggregation endpoint is read-only and never seeds alerts, investigations or external findings.
 
 ## Token Due Diligence Agent
 
@@ -507,7 +498,7 @@ The agent is intentionally token-first rather than a separate investigation prod
 - Direct Solana JSON-RPC mint inspection and the existing partial largest-account holder analysis.
 - The existing deterministic Watchtower rules evaluated exactly once over the collected snapshots.
 - Persisted detection evaluations and only the alerts explicitly correlated through existing alert observations.
-- Stored GoPlus provider status and prior normalized observations when available, without making a live GoPlus request.
+- Stored third-party intelligence observations only where a historical Mainnet Beta record exists. The workflow performs no live provider lookup.
 
 CoinGecko is central to the analysis: the AI receives market and pool observations as first-class, source-attributed evidence alongside authority, extension, holder, detection and alert evidence. The agent must relate market/liquidity context to token security observations without treating market activity as proof of safety or malicious intent.
 
@@ -515,7 +506,7 @@ Network isolation is explicit. If the configured RPC network is Devnet, Testnet 
 
 Every normalized evidence item has a stable evidence ID, source, retrieval time, network and available RPC host/slot or pool context. The backend bounds the evidence packet, asks the existing DeepSeek provider for a closed JSON structure, validates unknown citations and rejects categorical safe/malicious declarations. Reports are persisted in the version-7 `token_due_diligence_reports` table as immutable historical records with the exact bounded evidence packet. Opening the Sentinel page consumes no AI credits; investigation starts only after the explicit button action.
 
-Holder concentration remains partial because the RPC provider returns only the largest token accounts. The report never labels that sample as a comprehensive holder census, never fabricates missing metrics and never automatically changes alert statuses. GoPlus remains third-party intelligence and is never merged into direct RPC evidence.
+Holder concentration remains partial because the RPC provider returns only the largest token accounts. The report never labels that sample as a comprehensive holder census, never fabricates missing metrics and never automatically changes alert statuses. Historical third-party observations remain provider-attributed claims and are never merged into direct RPC evidence.
 
 ## Settings
 

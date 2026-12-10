@@ -9,18 +9,11 @@ from api.schemas.threat_intelligence import (
     IntelligenceHistoryListResponse,
     IntelligenceHistorySummary,
     IntelligenceLookupDetailResponse,
-    ThreatIntelligenceLookupRequest,
     ThreatIntelligenceLookupResponse,
 )
-from threat_intelligence.errors import (
-    IntelligenceStorageError,
-    ThreatIntelligenceError,
-)
+from threat_intelligence.errors import IntelligenceStorageError
 
 from .database import SQLiteDatabase
-
-GOPLUS_NAME = "GoPlus Security"
-
 
 class IntelligenceRepository:
     """Persist immutable normalized external-intelligence lookups."""
@@ -81,51 +74,6 @@ class IntelligenceRepository:
             raise IntelligenceStorageError(
                 "The intelligence lookup could not be stored."
             ) from error
-
-    def record_failure(
-        self,
-        lookup_id: str,
-        request: ThreatIntelligenceLookupRequest,
-        error: ThreatIntelligenceError,
-        *,
-        requested_at: datetime,
-        completed_at: datetime,
-    ) -> None:
-        try:
-            with self.database.transaction() as connection:
-                self._insert_lookup(
-                    connection,
-                    lookup_id=lookup_id,
-                    subject_type=request.subject_type,
-                    subject_address=request.address,
-                    requested_at=requested_at,
-                    completed_at=completed_at,
-                    status="unavailable",
-                    error_code=error.code,
-                    error_status_code=error.status_code,
-                )
-                connection.execute(
-                    """
-                    INSERT INTO intelligence_provider_observations (
-                        lookup_id, provider_id, provider_name,
-                        provider_status, retrieved_at, provider_observed_at,
-                        freshness, response_hash, provider_code,
-                        provider_message, findings_count, response_json
-                    ) VALUES (?, 'goplus', ?, 'unavailable', ?, NULL,
-                              'unknown', NULL, ?, ?, 0, NULL)
-                    """,
-                    (
-                        lookup_id,
-                        GOPLUS_NAME,
-                        _iso(completed_at),
-                        error.provider_code,
-                        error.provider_message,
-                    ),
-                )
-        except sqlite3.Error as storage_error:
-            raise IntelligenceStorageError(
-                "The failed intelligence lookup could not be stored."
-            ) from storage_error
 
     def list_lookups(
         self,
@@ -228,60 +176,6 @@ class IntelligenceRepository:
             error=error_detail,
         )
 
-    def latest_attempt(
-        self,
-        provider_id: str = "goplus",
-    ) -> IntelligenceHistorySummary | None:
-        try:
-            with self.database.connect() as connection:
-                row = connection.execute(
-                    """
-                    SELECT l.*, o.*
-                    FROM intelligence_lookups l
-                    JOIN intelligence_provider_observations o
-                        ON o.lookup_id = l.id
-                    WHERE o.provider_id = ?
-                    ORDER BY l.requested_at DESC
-                    LIMIT 1
-                    """,
-                    (provider_id,),
-                ).fetchone()
-        except sqlite3.Error as error:
-            raise IntelligenceStorageError(
-                "Provider availability history could not be read."
-            ) from error
-        return _summary(row) if row is not None else None
-
-    def provider_health(self, provider_id: str = "goplus") -> dict[str, Any]:
-        try:
-            with self.database.connect() as connection:
-                row = connection.execute(
-                    """
-                    SELECT
-                        MAX(
-                            CASE WHEN l.status != 'unavailable'
-                                THEN l.completed_at END
-                        ) AS last_success_at,
-                        MAX(
-                            CASE WHEN l.status = 'unavailable'
-                                THEN l.completed_at END
-                        ) AS last_failure_at
-                    FROM intelligence_lookups l
-                    JOIN intelligence_provider_observations o
-                        ON o.lookup_id = l.id
-                    WHERE o.provider_id = ?
-                    """,
-                    (provider_id,),
-                ).fetchone()
-        except sqlite3.Error as error:
-            raise IntelligenceStorageError(
-                "Provider availability history could not be read."
-            ) from error
-        return {
-            "last_success_at": row["last_success_at"],
-            "last_failure_at": row["last_failure_at"],
-        }
-
     @staticmethod
     def _insert_lookup(
         connection: sqlite3.Connection,
@@ -323,8 +217,8 @@ def _summary(row: sqlite3.Row) -> IntelligenceHistorySummary:
         subject_type=row["subject_type"],
         subject_address=row["subject_address"],
         network=row["network"],
-        provider_id=row["provider_id"] or "goplus",
-        provider_name=row["provider_name"] or GOPLUS_NAME,
+        provider_id=row["provider_id"] or "unknown",
+        provider_name=row["provider_name"] or "Unknown provider",
         status=row["status"],
         requested_at=row["requested_at"],
         completed_at=row["completed_at"],

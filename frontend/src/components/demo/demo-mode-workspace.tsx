@@ -26,7 +26,6 @@ import type {
 import type { DemoSummaryResponse } from "@/lib/api/demo-types";
 import type { MintInspectionResponse } from "@/lib/api/mint-inspection-types";
 import type { InvestigationReport } from "@/lib/api/sentinel-types";
-import type { IntelligenceProviderStatus } from "@/lib/api/threat-intelligence-types";
 
 const DEMO_MINT = "4rXmMRPR8ywSENLydegCPGKVsBDj7ytETqVSweQats42";
 
@@ -59,7 +58,7 @@ const steps = [
   {
     title: "Threat intelligence",
     eyebrow: "3:10–3:45",
-    description: "Understand external provider status without fabricating findings.",
+    description: "Review stored third-party observations without live provider access.",
   },
   {
     title: "Architecture",
@@ -172,11 +171,6 @@ export function DemoModeWorkspace() {
     null,
   );
 
-  const [provider, setProvider] = useState<IntelligenceProviderStatus | null>(
-    null,
-  );
-  const [providerError, setProviderError] = useState<string | null>(null);
-
   async function loadSummary() {
     setSummaryError(null);
     try {
@@ -264,24 +258,6 @@ export function DemoModeWorkspace() {
         });
     }
 
-    if (activeStep === 5 && !provider) {
-      void fetchJson<{ items: IntelligenceProviderStatus[] }>(
-        "/api/backend/threat-intelligence/providers",
-      )
-        .then((payload) => {
-          if (!cancelled) setProvider(payload.items[0] ?? null);
-        })
-        .catch((error) => {
-          if (!cancelled) {
-            setProviderError(
-              error instanceof Error
-                ? error.message
-                : "Provider status is unavailable.",
-            );
-          }
-        });
-    }
-
     return () => {
       cancelled = true;
     };
@@ -289,7 +265,6 @@ export function DemoModeWorkspace() {
     activeStep,
     alertDetail,
     investigation,
-    provider,
     summary,
   ]);
 
@@ -739,43 +714,12 @@ export function DemoModeWorkspace() {
   function renderThreatIntelligence() {
     return (
       <div className="space-y-4">
-        {providerError ? <DemoFailure message={providerError} /> : null}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <DemoMetric
-            label="Configuration"
-            value={provider?.configured ? "Loaded" : "Missing"}
-            icon={<IntelligenceIcon className="h-4 w-4" />}
-          />
-          <DemoMetric
-            label="Authentication"
-            value={
-              provider?.authentication_mode === "app_credentials"
-                ? "App credentials"
-                : provider?.authentication_mode ?? "Unknown"
-            }
-            icon={<CaseIcon className="h-4 w-4" />}
-          />
-          <DemoMetric
-            label="Live availability"
-            value={
-              provider?.live_status.replaceAll("_", " ") ?? "Unknown"
-            }
-            icon={<ShieldAlertIcon className="h-4 w-4" />}
-          />
-        </div>
-        <DemoCallout title="Current GoPlus condition" tone="rose">
-          Authentication exchange succeeds, but the Solana security endpoint
-          currently returns provider code <strong>4012</strong>. Live findings
-          are therefore unavailable. No mock intelligence is displayed and no
-          live GoPlus request is made by this walkthrough.
+        <DemoCallout title="Historical intelligence only" tone="amber">
+          No live token-security provider integration is active. Previously
+          stored third-party observations remain readable with their original
+          attribution, but missing intelligence is not evidence that a token is
+          safe. Watchtower findings remain independent.
         </DemoCallout>
-        {provider?.known_limitations.length ? (
-          <ul className="list-disc space-y-1 pl-4 text-[10px] leading-5 text-amber-100/75">
-            {provider.known_limitations.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        ) : null}
         <Link
           href="/threat-intelligence"
           className="inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-cyan-300 hover:text-cyan-200"
