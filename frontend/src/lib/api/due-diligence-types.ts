@@ -1,6 +1,11 @@
 import type { AssociatedAlertSummary } from "./watchlists-types";
+import type {
+  HistoricalSolanaNetwork,
+  SupportedSolanaNetwork,
+} from "../solana-networks";
 
-export type SolanaNetwork = "devnet" | "mainnet-beta" | "testnet" | "custom";
+export type SolanaNetwork = HistoricalSolanaNetwork;
+export type DueDiligenceRequestNetwork = SupportedSolanaNetwork;
 export type ConfidenceLevel = "low" | "medium" | "high";
 export type CollectionStatus = "complete" | "partial" | "unavailable";
 export type DueDiligenceSourceStatus =

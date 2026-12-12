@@ -96,8 +96,12 @@ test("session cookie rejects tampering and expiry", async () => {
     secret,
   );
   assert.equal((await verifySessionCookie(cookie, secret, now))?.sessionId, "session-id");
+  const tamperedCookie = cookie.replace(
+    "session-id",
+    "tampered-session-id",
+  );
   assert.equal(
-    await verifySessionCookie(cookie.replace(/.$/, "x"), secret, now),
+    await verifySessionCookie(tamperedCookie, secret, now),
     null,
   );
   assert.equal(
@@ -225,6 +229,10 @@ test("public demo allows only the explicit route allowlist", async () => {
     isPublicDemoApiRequest("GET", "/api/backend/watchlists"),
     false,
   );
+  assert.equal(
+    isPublicDemoApiRequest("POST", "/api/backend/watchtower/scan"),
+    false,
+  );
 
   const headers = new Headers({
     "x-real-ip": "198.51.100.10",
@@ -279,6 +287,17 @@ test("public demo blocks unsafe calls and missing trusted client IP", async () =
   });
   assert.equal(admin.allowed, false);
   assert.equal(admin.status, 403);
+
+  const standaloneMarketScan = await evaluateProxyAccess({
+    env: publicDemoEnv,
+    method: "POST",
+    pathname: "/api/backend/watchtower/scan",
+    cookieHeader: null,
+    origin: null,
+    incomingHeaders: new Headers({ "x-real-ip": "198.51.100.10" }),
+  });
+  assert.equal(standaloneMarketScan.allowed, false);
+  assert.equal(standaloneMarketScan.status, 403);
 
   const crossOrigin = await evaluateProxyAccess({
     env: publicDemoEnv,

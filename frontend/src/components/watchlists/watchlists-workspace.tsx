@@ -10,18 +10,21 @@ import {
   WatchlistIcon,
   WatchtowerIcon,
 } from "@/components/dashboard/icons";
-import { EmptyState, Panel } from "@/components/dashboard/panel";
-import type { SystemCapabilitiesResponse } from "@/lib/api/capabilities-types";
 import {
-  solanaNetworkLabel,
-  solanaNetworkOptionLabel,
-} from "@/lib/solana-networks";
+  EmptyState,
+  EvidenceNotice,
+  MetricCard,
+  MetricGrid,
+  Panel,
+} from "@/components/dashboard/panel";
+import type { SystemCapabilitiesResponse } from "@/lib/api/capabilities-types";
+import { solanaNetworkLabel } from "@/lib/solana-networks";
+import type { SupportedSolanaNetwork } from "@/lib/solana-networks";
 import type {
   WatchEvent,
   WatchlistDetail,
   WatchlistListResponse,
   WatchlistMonitorResponse,
-  WatchlistNetwork,
   WatchlistSummary,
   WatchlistTarget,
   WatchScanStatus,
@@ -33,12 +36,6 @@ const TARGET_TYPES: Array<{ value: WatchTargetType; label: string }> = [
   { value: "wallet", label: "Wallet" },
   { value: "mint", label: "Token mint" },
   { value: "program", label: "Program" },
-];
-const NETWORKS: WatchlistNetwork[] = [
-  "mainnet-beta",
-  "devnet",
-  "testnet",
-  "custom",
 ];
 
 const scanStyles: Record<WatchScanStatus, string> = {
@@ -157,7 +154,10 @@ function MintEvidenceDetails({
     <div className="space-y-4 p-3">
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <EvidenceField label="Mint address" value={targetAddress} mono />
-        <EvidenceField label="Network" value={network ?? "Unknown"} />
+        <EvidenceField
+          label="Network"
+          value={network ? solanaNetworkLabel(network) : "Unknown"}
+        />
         <EvidenceField
           label="Token program"
           value={asString(mint.token_program) ?? "Unavailable"}
@@ -435,7 +435,7 @@ function MintEvidenceDetails({
           />
           <EvidenceField
             label="Evidence network"
-            value={network ?? "Unknown"}
+            value={network ? solanaNetworkLabel(network) : "Unknown"}
           />
         </dl>
         <div className="mt-3">
@@ -510,7 +510,13 @@ function GenericSnapshotEvidence({
         />
         <EvidenceField
           label="Network"
-          value={snapshot.network ?? asString(provenance.network) ?? "Unknown"}
+          value={
+            snapshot.network ?? asString(provenance.network)
+              ? solanaNetworkLabel(
+                  snapshot.network ?? asString(provenance.network) ?? "",
+                )
+              : "Unknown"
+          }
         />
         <EvidenceField
           label="Detection evaluation ID"
@@ -567,14 +573,12 @@ export function WatchlistsWorkspace() {
   const [actionBusy, setActionBusy] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
   const [typeFilter, setTypeFilter] = useState<WatchTargetType | "">("");
-  const [networkFilter, setNetworkFilter] =
-    useState<WatchlistNetwork | "">("");
   const [activeFilter, setActiveFilter] = useState("all");
   const [createName, setCreateName] = useState("");
   const [createDescription, setCreateDescription] = useState("");
   const [targetType, setTargetType] = useState<WatchTargetType>("wallet");
-  const [targetNetwork, setTargetNetwork] =
-    useState<WatchlistNetwork | "">("");
+  const [targetNetwork] =
+    useState<SupportedSolanaNetwork>("mainnet-beta");
   const [targetAddress, setTargetAddress] = useState("");
   const [targetLabel, setTargetLabel] = useState("");
   const [targetDescription, setTargetDescription] = useState("");
@@ -597,7 +601,6 @@ export function WatchlistsWorkspace() {
           response,
         );
         setCapabilities(payload);
-        setTargetNetwork(payload.rpc.network);
       } catch (error) {
         if (!controller.signal.aborted) {
           setCapabilityError(
@@ -694,7 +697,6 @@ export function WatchlistsWorkspace() {
       try {
         const query = new URLSearchParams();
         if (typeFilter) query.set("target_type", typeFilter);
-        if (networkFilter) query.set("network", networkFilter);
         if (activeFilter !== "all") {
           query.set("active", activeFilter === "active" ? "true" : "false");
         }
@@ -720,7 +722,7 @@ export function WatchlistsWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [activeFilter, networkFilter, refreshToken, selectedId, typeFilter]);
+  }, [activeFilter, refreshToken, selectedId, typeFilter]);
 
   function refresh() {
     setRefreshToken((value) => value + 1);
@@ -730,6 +732,15 @@ export function WatchlistsWorkspace() {
     event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault();
+    if (
+      monitorEnabled &&
+      !monitor?.config.enabled &&
+      !window.confirm(
+        `Enable automated monitoring every ${monitorInterval} seconds? This will make new RPC requests for active Mainnet Beta targets.`,
+      )
+    ) {
+      return;
+    }
     setMonitorSaving(true);
     setMonitorError(null);
     try {
@@ -1006,11 +1017,49 @@ export function WatchlistsWorkspace() {
   const selectedTarget = detail?.targets.find(
     (target) => target.id === inspectTargetId,
   );
+  const totalTargets = watchlists.reduce(
+    (total, watchlist) => total + watchlist.target_count,
+    0,
+  );
 
   return (
-    <Panel
-      title="Persistent watchlists"
-      description="Monitor wallet, token mint and program addresses with explicit evidence coverage. Scans are on demand and read-only."
+    <div className="space-y-6">
+      <MetricGrid label="Monitoring scope">
+        <MetricCard
+          label="Watchlists"
+          value={watchlists.length}
+          detail="Operator inventory"
+        />
+        <MetricCard
+          label="Targets"
+          value={totalTargets}
+          detail="Mainnet Beta only"
+        />
+        <MetricCard
+          label="Monitoring"
+          value={
+            monitorLoading
+              ? "Checking"
+              : monitor?.config.enabled
+                ? "Enabled"
+                : "Paused"
+          }
+          detail={monitor?.config.enabled ? "Scheduled scans active" : "Operator choice"}
+        />
+        <MetricCard
+          label="Next scan"
+          value={
+            monitor?.health.next_run_at
+              ? formatTimestamp(monitor.health.next_run_at)
+              : "Not scheduled"
+          }
+          detail={monitor?.config.enabled ? "Scheduler active" : "Disabled"}
+        />
+      </MetricGrid>
+
+      <Panel
+      title="Monitored targets"
+      description="Manage wallet, mint and program targets with explicit evidence coverage."
       badge={
         <span className="rounded-full border border-cyan-400/15 bg-cyan-400/[0.05] px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-cyan-300">
           On demand
@@ -1322,37 +1371,21 @@ export function WatchlistsWorkspace() {
                     ))}
                   </select>
                 </label>
-                <label className="text-[9px] font-semibold uppercase tracking-wider text-slate-600">
+                <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-600">
                   Network
-                  <select
-                    value={targetNetwork}
-                    disabled={!capabilities}
-                    onChange={(event) =>
-                      setTargetNetwork(event.target.value as WatchlistNetwork)
-                    }
-                    className="mt-1.5 w-full rounded-lg border border-white/[0.08] bg-[#060a11] px-2.5 py-2.5 text-xs font-normal tracking-normal text-slate-300 focus:border-cyan-400/40 focus:outline-none disabled:opacity-50"
-                  >
-                    <option value="" disabled>
+                  <div className="mt-1.5 rounded-lg border border-white/[0.08] bg-[#060a11] px-2.5 py-2.5">
+                    <p className="text-xs font-normal tracking-normal text-slate-300">
                       {capabilities
-                        ? "Select configured network"
+                        ? solanaNetworkLabel(capabilities.rpc.network)
                         : capabilityError
-                          ? "Configured network unavailable"
-                          : "Loading configured network…"}
-                    </option>
-                    {NETWORKS.map((network) => (
-                      <option
-                        key={network}
-                        value={network}
-                        disabled={network !== capabilities?.rpc.network}
-                      >
-                        {solanaNetworkOptionLabel(network)}
-                        {network !== capabilities?.rpc.network
-                          ? " (not configured)"
-                          : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                          ? "Unavailable"
+                          : "Loading..."}
+                    </p>
+                    <p className="mt-1 text-[9px] normal-case tracking-normal text-slate-600">
+                      Mainnet Beta only
+                    </p>
+                  </div>
+                </div>
                 <label className="text-[9px] font-semibold uppercase tracking-wider text-slate-600 lg:col-span-2">
                   Address
                   <input
@@ -1381,7 +1414,6 @@ export function WatchlistsWorkspace() {
                   disabled={
                     actionBusy ||
                     !capabilities ||
-                    !targetNetwork ||
                     !targetAddress.trim()
                   }
                   className="self-end rounded-lg border border-cyan-300/20 bg-cyan-300 px-3 py-2.5 text-[10px] font-semibold text-slate-950 hover:bg-cyan-200 disabled:opacity-40"
@@ -1407,7 +1439,7 @@ export function WatchlistsWorkspace() {
                 ) : null}
               </form>
 
-              <div className="grid gap-2 border-b border-white/[0.07] px-4 py-3 sm:grid-cols-3 sm:px-5">
+              <div className="grid gap-2 border-b border-white/[0.07] px-4 py-3 sm:grid-cols-2 sm:px-5">
                 <select
                   aria-label="Filter target type"
                   value={typeFilter}
@@ -1420,23 +1452,6 @@ export function WatchlistsWorkspace() {
                   {TARGET_TYPES.map((type) => (
                     <option key={type.value} value={type.value}>
                       {type.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Filter target network"
-                  value={networkFilter}
-                  onChange={(event) =>
-                    setNetworkFilter(
-                      event.target.value as WatchlistNetwork | "",
-                    )
-                  }
-                  className="rounded-lg border border-white/[0.08] bg-[#060a11] px-2.5 py-2 text-[10px] text-slate-400 focus:border-cyan-400/40 focus:outline-none"
-                >
-                  <option value="">All networks</option>
-                  {NETWORKS.map((network) => (
-                    <option key={network} value={network}>
-                      {solanaNetworkLabel(network)}
                     </option>
                   ))}
                 </select>
@@ -1646,7 +1661,10 @@ export function WatchlistsWorkspace() {
                                       {formatTimestamp(snapshot.scanned_at)}
                                     </span>
                                     <span className="mt-1 block font-mono text-[8px] text-slate-600">
-                                      {snapshot.network ?? "unknown network"} /{" "}
+                                      {snapshot.network
+                                        ? solanaNetworkLabel(snapshot.network)
+                                        : "Unknown network"}{" "}
+                                      /{" "}
                                       {snapshot.detection_evaluation_id
                                         ? `evaluation ${shortIdentifier(snapshot.detection_evaluation_id)}`
                                         : "no evaluation linked"}
@@ -1739,6 +1757,12 @@ export function WatchlistsWorkspace() {
           ) : null}
         </section>
       </div>
-    </Panel>
+      </Panel>
+
+      <EvidenceNotice title="Automation is opt-in">
+        Enabling monitoring changes external RPC activity and requires explicit
+        operator review.
+      </EvidenceNotice>
+    </div>
   );
 }

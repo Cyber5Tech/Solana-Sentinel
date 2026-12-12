@@ -43,10 +43,10 @@ class SystemCapabilitiesTests(IsolatedAsyncioTestCase):
                 service_name="sentinel-test-service",
                 app_version="9.8.7",
                 app_env="test",
-                solana_network="devnet",
+                solana_network="mainnet-beta",
                 solana_rpc_url=(
                     "https://rpc-user:rpc-password@"
-                    "solana-devnet.g.alchemy.com/"
+                    "solana-mainnet.g.alchemy.com/"
                     "rpc-path-secret/v2?api-key=query-secret"
                 ),
                 solana_rpc_timeout_seconds=30,
@@ -73,10 +73,10 @@ class SystemCapabilitiesTests(IsolatedAsyncioTestCase):
                 "environment": "test",
             },
         )
-        self.assertEqual(payload["rpc"]["network"], "devnet")
+        self.assertEqual(payload["rpc"]["network"], "mainnet-beta")
         self.assertEqual(
             payload["rpc"]["host"],
-            "solana-devnet.g.alchemy.com",
+            "solana-mainnet.g.alchemy.com",
         )
         self.assertEqual(payload["rpc"]["timeout_seconds"], 30)
         self.assertEqual(payload["rpc"]["max_attempts"], 3)
@@ -118,8 +118,10 @@ class SystemCapabilitiesTests(IsolatedAsyncioTestCase):
         application = self.create_test_app(
             Settings(
                 _env_file=None,
-                solana_network="custom",
-                solana_rpc_url="https://custom-rpc.example/devnet",
+                solana_network="mainnet-beta",
+                solana_rpc_url=(
+                    "https://solana-mainnet.g.alchemy.com/v2/example"
+                ),
                 deepseek_api_key=None,
                 coingecko_api_key=None,
                 database_path=self.database_path,

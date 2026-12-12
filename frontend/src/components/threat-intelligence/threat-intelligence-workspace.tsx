@@ -7,7 +7,12 @@ import {
   RefreshIcon,
   ShieldAlertIcon,
 } from "@/components/dashboard/icons";
-import { EmptyState, Panel } from "@/components/dashboard/panel";
+import {
+  EmptyState,
+  MetricCard,
+  MetricGrid,
+  Panel,
+} from "@/components/dashboard/panel";
 import type {
   IntelligenceHistoryListResponse,
   IntelligenceHistorySummary,
@@ -488,13 +493,44 @@ export function ThreatIntelligenceWorkspace() {
     1,
     Math.ceil((history?.total ?? 0) / HISTORY_PAGE_SIZE),
   );
+  const providerCount = new Set(
+    (history?.items ?? []).map((item) => item.provider_id),
+  ).size;
+  const partialCount = (history?.items ?? []).filter(
+    (item) => item.status === "partial",
+  ).length;
 
   return (
     <div className="space-y-5">
-      <div className="rounded-xl border border-cyan-400/12 bg-cyan-400/[0.025] px-4 py-3 text-[11px] leading-5 text-slate-400">
+      <MetricGrid label="Third-party claims">
+        <MetricCard
+          label="Providers"
+          value="0 active"
+          detail={`${providerCount} historical`}
+        />
+        <MetricCard
+          label="Records"
+          value={history?.total ?? "—"}
+          detail="Read-only"
+        />
+        <MetricCard
+          label="Partial"
+          value={historyLoading ? "—" : partialCount}
+          detail="Coverage"
+        />
+        <MetricCard
+          label="Verdicts"
+          value="None"
+          detail="No automatic verdict"
+        />
+      </MetricGrid>
+
+      <div className="ops-notice">
+        <div>
         This workspace is read only. No live token-security provider
         integration is active; historical observations remain available with
         their original attribution and provenance.
+        </div>
       </div>
 
       <Panel

@@ -44,7 +44,6 @@ PUBLIC_DEMO_GET_PREFIXES = (
     "/api/v1/sentinel/due-diligence",
 )
 PUBLIC_DEMO_POST_PATHS = {
-    "/api/v1/watchtower/scan",
     "/api/v1/watchtower/inspect-mint",
     "/api/v1/watchtower/holders",
     "/api/v1/watchtower/detect",
@@ -460,7 +459,10 @@ def _rate_limited(retry_after_seconds: int) -> JSONResponse:
     retry_after = max(int(math.ceil(retry_after_seconds)), 1)
     return JSONResponse(
         status_code=429,
-        content={"detail": "Rate limit exceeded. Try again later."},
+        content={
+            "detail": "Application rate limit exceeded. Try again later.",
+            "code": "application_rate_limited",
+        },
         headers={"Retry-After": str(retry_after)},
     )
 

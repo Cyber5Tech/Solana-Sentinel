@@ -22,7 +22,6 @@ const PUBLIC_DEMO_GET_PREFIXES = [
   "/api/backend/sentinel/due-diligence",
 ];
 const PUBLIC_DEMO_POST_PATHS = new Set([
-  "/api/backend/watchtower/scan",
   "/api/backend/watchtower/inspect-mint",
   "/api/backend/watchtower/holders",
   "/api/backend/watchtower/detect",

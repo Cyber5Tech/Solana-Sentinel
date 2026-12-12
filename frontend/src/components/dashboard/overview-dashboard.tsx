@@ -3,221 +3,389 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import {
-  CaseIcon,
-  ShieldAlertIcon,
-  TokenIcon,
-  WatchtowerIcon,
-} from "./icons";
-import { MetricCard } from "./metric-card";
-import { WorkspaceShortcut } from "./workspace-pages";
+import type {
+  AlertListResponse,
+  AlertRecord,
+  DetectionEvaluationListResponse,
+} from "@/lib/api/alerts-types";
 import type { SystemCapabilitiesResponse } from "@/lib/api/capabilities-types";
+import type {
+  InvestigationListResponse,
+  InvestigationSummary,
+} from "@/lib/api/sentinel-types";
+import { solanaNetworkLabel } from "@/lib/solana-networks";
 
-const baseMetrics = [
-  {
-    label: "Watchtower",
-    value: "LIVE",
-    detail: "Mint, holder and deterministic detection services available",
-    tone: "cyan" as const,
-    icon: <WatchtowerIcon className="h-[18px] w-[18px]" />,
-  },
-  {
-    label: "Alert persistence",
-    value: "SQLITE",
-    detail: "Findings survive backend restarts",
-    tone: "rose" as const,
-    icon: <ShieldAlertIcon className="h-[18px] w-[18px]" />,
-  },
-  {
-    label: "Sentinel",
-    value: "EVIDENCE",
-    detail: "AI-assisted reports remain citation-bound",
-    tone: "amber" as const,
-    icon: <CaseIcon className="h-[18px] w-[18px]" />,
-  },
-];
+import {
+  ContextPanel,
+  EvidenceNotice,
+  MetricCard,
+  MetricGrid,
+  PageHeader,
+  SectionHeading,
+} from "./panel";
+
+type OverviewData = {
+  capabilities: SystemCapabilitiesResponse | null;
+  alerts: AlertListResponse | null;
+  evaluations: DetectionEvaluationListResponse | null;
+  investigations: InvestigationListResponse | null;
+};
+
+const emptyData: OverviewData = {
+  capabilities: null,
+  alerts: null,
+  evaluations: null,
+  investigations: null,
+};
+
+const dateTime = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+function formatTimestamp(value: string): string {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : dateTime.format(parsed);
+}
+
+function shortAddress(value: string): string {
+  return value.length > 12
+    ? `${value.slice(0, 6)}…${value.slice(-4)}`
+    : value;
+}
+
+function statusTone(value: string): string {
+  const normalized = value.toLowerCase();
+  if (normalized.includes("critical") || normalized.includes("high")) {
+    return "text-[var(--sentinel-danger)]";
+  }
+  if (
+    normalized.includes("medium") ||
+    normalized.includes("warning") ||
+    normalized.includes("new") ||
+    normalized.includes("investigating")
+  ) {
+    return "text-[var(--sentinel-warning)]";
+  }
+  if (normalized.includes("info") || normalized.includes("confirmed")) {
+    return "text-[var(--sentinel-info)]";
+  }
+  return "text-[var(--sentinel-text-secondary)]";
+}
+
+function ActivityRow({
+  severity,
+  activity,
+  token,
+  status,
+  observed,
+  href,
+}: {
+  severity: string;
+  activity: string;
+  token: string;
+  status: string;
+  observed: string;
+  href: string;
+}) {
+  return (
+    <tr className="hover:bg-[var(--sentinel-surface-hover)]">
+      <td className={`whitespace-nowrap text-[11px] font-semibold uppercase ${statusTone(severity)}`}>
+        {severity}
+      </td>
+      <td>
+        <Link
+          href={href}
+          className="ops-link font-normal text-[var(--sentinel-text)] hover:text-[var(--sentinel-accent)]"
+        >
+          {activity}
+        </Link>
+      </td>
+      <td className="font-mono text-[11px] text-[var(--sentinel-text-secondary)]">
+        {shortAddress(token)}
+      </td>
+      <td className={`text-[11px] font-medium ${statusTone(status)}`}>
+        {status.replaceAll("_", " ")}
+      </td>
+      <td className="whitespace-nowrap text-right font-mono text-[11px] text-[var(--sentinel-text-secondary)]">
+        {observed}
+      </td>
+    </tr>
+  );
+}
+
+function alertActivity(alert: AlertRecord) {
+  return (
+    <ActivityRow
+      key={alert.id}
+      severity={alert.severity}
+      activity={alert.title}
+      token={alert.mint_address}
+      status={alert.current_status}
+      observed={formatTimestamp(alert.last_seen_at)}
+      href={`/alerts?alert_id=${alert.id}`}
+    />
+  );
+}
+
+function investigationActivity(investigation: InvestigationSummary) {
+  return (
+    <ActivityRow
+      key={investigation.investigation_id}
+      severity={investigation.confidence_level}
+      activity={investigation.investigation_summary}
+      token={investigation.mint_address}
+      status="confirmed"
+      observed={formatTimestamp(investigation.created_at)}
+      href={`/investigations?investigation_id=${investigation.investigation_id}`}
+    />
+  );
+}
 
 export function OverviewDashboard() {
-  const [marketDataState, setMarketDataState] = useState<
-    "checking" | "configured" | "not_configured" | "unavailable"
-  >("checking");
+  const [data, setData] = useState<OverviewData>(emptyData);
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasLoadError, setHasLoadError] = useState(false);
+  const [refreshToken, setRefreshToken] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8_000);
+    const timeout = setTimeout(() => controller.abort(), 10_000);
     let active = true;
 
-    async function loadCapabilities() {
-      try {
-        const response = await fetch("/api/backend/system/capabilities", {
-          cache: "no-store",
-          headers: { Accept: "application/json" },
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          throw new Error("Capability status is unavailable.");
-        }
-        const payload =
-          (await response.json()) as SystemCapabilitiesResponse;
-        if (active) {
-          setMarketDataState(
-            payload.coingecko.credentials_configured
-              ? "configured"
-              : "not_configured",
-          );
-        }
-      } catch {
-        if (active) setMarketDataState("unavailable");
-      } finally {
-        clearTimeout(timeout);
-      }
+    async function loadOverview() {
+      setIsLoading(true);
+      setHasLoadError(false);
+      const endpoints = [
+        "/api/backend/system/capabilities",
+        "/api/backend/watchtower/alerts?limit=5",
+        "/api/backend/watchtower/evaluations?limit=5",
+        "/api/backend/sentinel/investigations?limit=4",
+      ] as const;
+      const results = await Promise.allSettled(
+        endpoints.map(async (endpoint) => {
+          const response = await fetch(endpoint, {
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          });
+          if (!response.ok) {
+            throw new Error(`Request failed: ${response.status}`);
+          }
+          return response.json() as Promise<unknown>;
+        }),
+      );
+
+      if (!active) return;
+      const [capabilities, alerts, evaluations, investigations] = results;
+      setData({
+        capabilities:
+          capabilities.status === "fulfilled"
+            ? (capabilities.value as SystemCapabilitiesResponse)
+            : null,
+        alerts:
+          alerts.status === "fulfilled"
+            ? (alerts.value as AlertListResponse)
+            : null,
+        evaluations:
+          evaluations.status === "fulfilled"
+            ? (evaluations.value as DetectionEvaluationListResponse)
+            : null,
+        investigations:
+          investigations.status === "fulfilled"
+            ? (investigations.value as InvestigationListResponse)
+            : null,
+      });
+      setHasLoadError(results.every((result) => result.status === "rejected"));
+      setIsLoading(false);
     }
 
-    void loadCapabilities();
+    void loadOverview().finally(() => clearTimeout(timeout));
     return () => {
       active = false;
       clearTimeout(timeout);
       controller.abort();
     };
-  }, []);
+  }, [refreshToken]);
 
-  const marketMetric = {
-    label: "Market data",
-    value: {
-      checking: "CHECKING",
-      configured: "CONFIGURED",
-      not_configured: "NOT CONFIGURED",
-      unavailable: "UNAVAILABLE",
-    }[marketDataState],
-    detail: {
-      checking: "Reading sanitized CoinGecko capability status",
-      configured:
-        "CoinGecko credentials are configured; live provider health is not verified",
-      not_configured:
-        "CoinGecko credentials are not configured; market evidence is unavailable",
-      unavailable:
-        "Backend capability status is unavailable; market data is not assumed available",
-    }[marketDataState],
-    tone: {
-      checking: "cyan" as const,
-      configured: "emerald" as const,
-      not_configured: "amber" as const,
-      unavailable: "rose" as const,
-    }[marketDataState],
-    icon: <TokenIcon className="h-[18px] w-[18px]" />,
-  };
-  const metrics = [...baseMetrics, marketMetric];
+  const capabilities = data.capabilities;
+  const alerts = data.alerts?.items ?? [];
+  const investigations = data.investigations?.items ?? [];
+  const activityRows = [
+    ...alerts.map(alertActivity),
+    ...investigations.map(investigationActivity),
+  ].slice(0, 4);
+  const latestEvaluation = data.evaluations?.items[0] ?? null;
+  const latestInvestigation = investigations[0] ?? null;
 
   return (
-    <main
-      id="overview"
-      className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 xl:px-8"
-    >
-      <section className="relative overflow-hidden rounded-2xl border border-cyan-400/[0.12] bg-[#0a111b] px-5 py-6 sm:px-7 sm:py-7">
-        <div
-          aria-hidden="true"
-          className="absolute inset-y-0 right-0 w-1/2 bg-[linear-gradient(115deg,transparent_25%,rgba(34,211,238,.045)_50%,transparent_75%)]"
-        />
-        <div className="relative flex flex-col justify-between gap-6 xl:flex-row xl:items-end">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-cyan-300" />
-                Control plane overview
-              </span>
-              <span className="rounded-full border border-cyan-400/15 bg-cyan-400/[0.055] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-cyan-300">
-                Evidence first
-              </span>
-            </div>
-            <h2 className="mt-4 max-w-3xl text-2xl font-semibold tracking-[-0.025em] text-white sm:text-3xl">
-              Threat surface at a glance
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-              Watchtower collects deterministic Solana evidence while Sentinel
-              turns persistent findings into cited, auditable investigations.
-              No automatic safe or malicious verdict is produced.
-            </p>
-          </div>
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-white/[0.06] bg-[#060a11]/65 px-4 py-3 text-xs">
-              <div>
-                <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-600">
-                  Watchtower
-                </p>
-                <p className="mt-1 font-medium text-slate-400">
-                  Monitoring engine
-                </p>
-              </div>
-              <div>
-                <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-600">
-                  Sentinel
-                </p>
-                <p className="mt-1 font-medium text-slate-400">
-                  Investigation engine
-                </p>
-              </div>
-            </div>
-            <Link
-              href="/demo"
-              className="flex items-center justify-between rounded-xl border border-cyan-400/20 bg-cyan-400/[0.07] px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-cyan-200 transition hover:bg-cyan-400/[0.11]"
-            >
-              Start guided demo
-              <span aria-hidden="true">→</span>
+    <div className="ops-page">
+      <PageHeader
+        title="Operational overview"
+        description="Monitor system posture, investigations, alerts and evidence coverage."
+        actions={
+          <>
+            <Link href="/investigations" className="ops-button">
+              View history
             </Link>
-          </div>
-        </div>
-      </section>
+            <button
+              type="button"
+              onClick={() => setRefreshToken((value) => value + 1)}
+              disabled={isLoading}
+              className="ops-button ops-button-primary"
+            >
+              {isLoading ? "Refreshing…" : "Refresh status"}
+            </button>
+          </>
+        }
+      />
 
-      <section
-        aria-label="Platform capabilities"
-        className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        {metrics.map((metric) => (
-          <MetricCard key={metric.label} {...metric} />
-        ))}
-      </section>
+      <div className="grid min-w-0 gap-6">
+        <MetricGrid label="System posture">
+          <MetricCard
+            label="Network"
+            value={
+              capabilities
+                ? solanaNetworkLabel(capabilities.rpc.network)
+                : "Unavailable"
+            }
+            detail={
+              capabilities
+                ? capabilities.rpc.host
+                : "Capability status unavailable"
+            }
+          />
+          <MetricCard
+            label="RPC"
+            value={capabilities ? "Configured" : "Unavailable"}
+            detail={
+              capabilities
+                ? `Runtime config · ${capabilities.rpc.timeout_seconds}s · ${capabilities.rpc.max_attempts} attempts`
+                : "No sanitized runtime response"
+            }
+          />
+          <MetricCard
+            label="AI provider"
+            value={
+              capabilities
+                ? capabilities.ai.credentials_configured
+                  ? "Configured"
+                  : "Not configured"
+                : "Unavailable"
+            }
+            detail={
+              capabilities
+                ? `${capabilities.ai.provider} · ${capabilities.ai.model}`
+                : "Explicit action only"
+            }
+          />
+          <MetricCard
+            label="Market data"
+            value={
+              capabilities
+                ? capabilities.coingecko.credentials_configured
+                  ? "Configured"
+                  : "Not configured"
+                : "Unavailable"
+            }
+            detail="Health unverified"
+          />
+        </MetricGrid>
 
-      <section className="mt-5">
-        <div className="mb-3 flex items-end justify-between gap-4">
-          <div>
-            <p className="text-[9px] font-semibold uppercase tracking-[0.18em] text-cyan-400">
-              Security workspaces
-            </p>
-            <h2 className="mt-1 text-lg font-semibold text-white">
-              Open an operational view
-            </h2>
+        <section className="space-y-3">
+          <SectionHeading
+            title="Recent operational activity"
+            description="Persistent alerts and investigations ordered by latest observation."
+            action={
+              <Link
+                href="/alerts"
+                className="text-[11px] font-medium text-[var(--sentinel-accent)]"
+              >
+                View all
+              </Link>
+            }
+          />
+          {hasLoadError ? (
+            <div role="alert" className="rounded-md border border-[var(--sentinel-danger)] px-4 py-3 text-xs text-[var(--sentinel-danger)]">
+              The backend could not be reached. No service state is inferred.
+            </div>
+          ) : null}
+          <div className="ops-evidence-layout">
+            <div className="ops-data-surface overflow-x-auto">
+              <table className="ops-table min-w-[720px]">
+                <caption className="sr-only">
+                  Recent security alerts and investigations
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Severity</th>
+                    <th scope="col">Activity</th>
+                    <th scope="col">Token</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" className="text-right">Observed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activityRows.length > 0 ? (
+                    activityRows
+                  ) : (
+                    <tr>
+                      <td colSpan={5} className="py-10 text-center text-xs text-[var(--sentinel-text-muted)]">
+                        {isLoading
+                          ? "Loading operational activity…"
+                          : "No persistent alerts or investigations are available."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <ContextPanel>
+              <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--sentinel-text-muted)]">
+                Context
+              </p>
+              <dl className="mt-4 space-y-4">
+                <div>
+                  <dt className="text-xs text-[var(--sentinel-text-secondary)]">
+                    Latest evaluation
+                  </dt>
+                  <dd className="mt-1 text-[13px] text-[var(--sentinel-text)]">
+                    {latestEvaluation
+                      ? `${latestEvaluation.alert_count} alerts · ${latestEvaluation.insufficient_rule_count} insufficient`
+                      : isLoading
+                        ? "Loading…"
+                        : "No evaluation stored"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--sentinel-text-secondary)]">
+                    Latest investigation
+                  </dt>
+                  <dd className="mt-1 text-[13px] text-[var(--sentinel-text)]">
+                    {latestInvestigation
+                      ? `${latestInvestigation.investigation_id.slice(0, 8)} · ${latestInvestigation.confidence_level} confidence`
+                      : "No investigation stored"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--sentinel-text-secondary)]">
+                    Operational note
+                  </dt>
+                  <dd className="mt-1 text-[13px] text-[var(--sentinel-text)]">
+                    Provider health is not assumed
+                  </dd>
+                </div>
+              </dl>
+            </ContextPanel>
           </div>
-          <p className="hidden text-[10px] uppercase tracking-wider text-slate-600 sm:block">
-            Live backend integration
-          </p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <WorkspaceShortcut
-            href="/watchtower"
-            label="Watchtower"
-            description="Run token, mint, holder and deterministic detection workflows."
-            icon="watchtower"
-          />
-          <WorkspaceShortcut
-            href="/alerts"
-            label="Alert Management"
-            description="Review persistent findings, evidence and lifecycle status."
-            icon="alerts"
-          />
-          <WorkspaceShortcut
-            href="/sentinel"
-            label="Sentinel"
-            description="Investigate alerts and evaluations with cited AI analysis."
-            icon="sentinel"
-          />
-          <WorkspaceShortcut
-            href="/investigations"
-            label="Investigations"
-            description="Start or reopen evidence-grounded investigation reports."
-            icon="investigations"
-          />
-        </div>
-      </section>
-    </main>
+        </section>
+
+        <EvidenceNotice title="Evidence first">
+          Observations, analytical claims and limitations remain distinct
+          throughout the product.
+        </EvidenceNotice>
+      </div>
+    </div>
   );
 }

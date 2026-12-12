@@ -1,3 +1,5 @@
+import type { SupportedSolanaNetwork } from "../solana-networks";
+
 export type OwnerClassification =
   | "unknown"
   | "burn_address"
@@ -43,7 +45,7 @@ export interface HolderAnalysisSource {
   name: "Solana JSON-RPC";
   methods: string[];
   commitment: "confirmed";
-  network: "devnet" | "mainnet-beta" | "testnet" | "custom";
+  network: SupportedSolanaNetwork;
   rpc_host: string;
 }
 

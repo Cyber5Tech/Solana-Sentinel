@@ -1,11 +1,12 @@
 import tempfile
+import re
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 
 from api.schemas.investigations import InvestigationRequest
 from api.schemas.watchlists import WatchlistTargetCreateRequest
 from config import Settings
-from demo.service import DEMO_MINT, DemoSummaryService
+from demo.service import DEMO_MINT, DEMO_NETWORK, DemoSummaryService
 from main import create_app
 from sentinel.investigation import InvestigationService
 from storage import AlertRepository
@@ -33,24 +34,34 @@ class DemoSummaryTests(IsolatedAsyncioTestCase):
     def populate_demo_records(self) -> AlertRepository:
         alert_repo = AlertRepository(self.database_path)
         detection_alert = alert().model_copy(
-            update={"mint_address": DEMO_MINT}
+            update={
+                "mint_address": DEMO_MINT,
+                "network": "mainnet-beta",
+                "rpc_host": "solana-mainnet.g.alchemy.com",
+            }
         )
         response = detection_response(
             alert_value=detection_alert
-        ).model_copy(update={"mint_address": DEMO_MINT})
+        ).model_copy(
+            update={
+                "mint_address": DEMO_MINT,
+                "network": "mainnet-beta",
+                "rpc_host": "solana-mainnet.g.alchemy.com",
+            }
+        )
         alert_repo.record_evaluation(response)
 
         watchlist_repo = WatchlistRepository(alert_repo.database)
         watchlist = watchlist_repo.create_watchlist(
             "Demo monitoring",
-            "Actual Devnet demo records",
+            "Actual Mainnet Beta demo records",
         )
         watchlist_repo.add_target(
             watchlist.id,
             WatchlistTargetCreateRequest(
                 address=DEMO_MINT,
                 target_type="mint",
-                network="devnet",
+                network="mainnet-beta",
             ),
         )
         return alert_repo
@@ -71,6 +82,12 @@ class DemoSummaryTests(IsolatedAsyncioTestCase):
         self.assertIsNone(summary.latest_evaluation)
         self.assertIsNone(summary.latest_investigation)
         self.assertIsNone(summary.watchlist_target)
+        self.assertEqual(DEMO_NETWORK, "mainnet-beta")
+        self.assertEqual(summary.token.network, "mainnet-beta")
+        self.assertRegex(
+            summary.token.mint_address,
+            re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$"),
+        )
 
     async def test_reports_actual_alert_evaluation_investigation_and_target(
         self,

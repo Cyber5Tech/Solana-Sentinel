@@ -10,12 +10,6 @@ import {
 } from "@/lib/api/sentinel-proxy";
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const NETWORKS = new Set([
-  "devnet",
-  "mainnet-beta",
-  "testnet",
-  "custom",
-]);
 
 export async function GET(request: Request) {
   const search = new URL(request.url).searchParams;
@@ -56,11 +50,13 @@ export async function POST(request: Request) {
   if (
     typeof mintAddress !== "string" ||
     !BASE58.test(mintAddress.trim()) ||
-    typeof network !== "string" ||
-    !NETWORKS.has(network)
+    network !== "mainnet-beta"
   ) {
     return NextResponse.json(
-      { error: "A valid Solana mint and supported network are required." },
+      {
+        error:
+          "A valid Solana mint and network=mainnet-beta are required.",
+      },
       { status: 422, headers: NO_STORE_HEADERS },
     );
   }
@@ -68,11 +64,7 @@ export async function POST(request: Request) {
   try {
     const report = await runBackendDueDiligence({
       mint_address: mintAddress.trim(),
-      network: network as
-        | "devnet"
-        | "mainnet-beta"
-        | "testnet"
-        | "custom",
+      network: "mainnet-beta",
     });
     return NextResponse.json(report, {
       status: 201,

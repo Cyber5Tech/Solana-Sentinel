@@ -30,6 +30,12 @@ the frontend must use the server-only `BACKEND_API_URL`. Attach the backend
 volume at `/data`, keep one backend replica and one Uvicorn worker, and enable
 volume backups with a tested restore procedure.
 
+Solana Mainnet Beta is the only supported runtime network. Do not configure a
+Devnet or Testnet RPC endpoint or attempt to override `SOLANA_NETWORK`.
+Historical records from unsupported networks may remain readable, but they must
+be treated as historical and must not be scanned or merged into Mainnet
+evidence.
+
 `PUBLIC_DEMO_MODE` is disabled by default and must be enabled on both services
 for anonymous hackathon access. The private `BACKEND_API_TOKEN` remains
 mandatory. The Next.js server strips browser-supplied proxy and identity
@@ -43,6 +49,9 @@ read, provider-scan and AI limits. Watchlist management, monitoring
 configuration, alert lifecycle mutations, Settings and API documentation remain
 operator-only. Use a dedicated demo database and Railway volume; do not expose
 an operator database containing private reports or watchlists anonymously.
+Application-level rate limits and upstream provider limits are reported
+separately, and repeated submissions should remain disabled while a provider
+request is in progress.
 
 Token-security provider integrations are not active. The Threat Intelligence
 workspace is read only and exposes only historical stored observations. Do not

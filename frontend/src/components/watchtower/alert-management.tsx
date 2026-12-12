@@ -6,14 +6,20 @@ import {
   RefreshIcon,
   ShieldAlertIcon,
 } from "@/components/dashboard/icons";
-import { EmptyState, Panel } from "@/components/dashboard/panel";
+import {
+  EmptyState,
+  EvidenceNotice,
+  MetricCard,
+  MetricGrid,
+  Panel,
+} from "@/components/dashboard/panel";
+import { EvidenceAddress } from "@/components/ui/evidence-address";
 import type {
   AlertDetailResponse,
   AlertListResponse,
   AlertRecord,
   AlertSeverity,
   AlertStatus,
-  SolanaNetwork,
 } from "@/lib/api/alerts-types";
 import { solanaNetworkLabel } from "@/lib/solana-networks";
 
@@ -22,12 +28,6 @@ const STATUS_OPTIONS: AlertStatus[] = [
   "ACKNOWLEDGED",
   "INVESTIGATING",
   "RESOLVED",
-];
-const NETWORK_OPTIONS: SolanaNetwork[] = [
-  "mainnet-beta",
-  "devnet",
-  "testnet",
-  "custom",
 ];
 const RULE_OPTIONS = [
   ["", "All rules"],
@@ -101,6 +101,16 @@ function AlertDetail({
 
   async function handleStatusUpdate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const noteContext = note.trim()
+      ? "The analyst note and status history will be stored."
+      : "This lifecycle change will be added to status history.";
+    if (
+      !window.confirm(
+        `Change this alert from ${alert.current_status} to ${status}? ${noteContext}`,
+      )
+    ) {
+      return;
+    }
     setUpdateError(null);
     setIsUpdating(true);
     try {
@@ -156,9 +166,12 @@ function AlertDetail({
           <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-400">
             {alert.description}
           </p>
-          <p className="mt-2 break-all font-mono text-[10px] text-slate-600">
-            {alert.mint_address}
-          </p>
+          <div className="mt-2">
+            <EvidenceAddress
+              address={alert.mint_address}
+              label="Copy alert token mint"
+            />
+          </div>
         </div>
 
         <dl className="grid shrink-0 grid-cols-2 gap-x-5 gap-y-2 rounded-lg border border-white/[0.06] bg-[#080d16]/70 px-4 py-3 text-[10px]">
@@ -335,7 +348,6 @@ function AlertDetail({
 
 export function AlertManagement() {
   const [statusFilter, setStatusFilter] = useState<AlertStatus | "">("");
-  const [networkFilter, setNetworkFilter] = useState<SolanaNetwork | "">("");
   const [ruleFilter, setRuleFilter] = useState("");
   const [alerts, setAlerts] = useState<AlertListResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -350,7 +362,6 @@ export function AlertManagement() {
     let cancelled = false;
     const query = new URLSearchParams();
     if (statusFilter) query.set("status", statusFilter);
-    if (networkFilter) query.set("network", networkFilter);
     if (ruleFilter) query.set("rule_id", ruleFilter);
 
     async function loadAlerts() {
@@ -378,7 +389,7 @@ export function AlertManagement() {
     return () => {
       cancelled = true;
     };
-  }, [networkFilter, refreshToken, ruleFilter, statusFilter]);
+  }, [refreshToken, ruleFilter, statusFilter]);
 
   async function openAlert(item: AlertRecord) {
     setSelectedAlertId(item.id);
@@ -444,11 +455,48 @@ export function AlertManagement() {
     };
   }, [selectedAlertId]);
 
+  const statusCounts = (alerts?.items ?? []).reduce(
+    (counts, item) => {
+      counts[item.current_status] += 1;
+      return counts;
+    },
+    {
+      NEW: 0,
+      ACKNOWLEDGED: 0,
+      INVESTIGATING: 0,
+      RESOLVED: 0,
+    } satisfies Record<AlertStatus, number>,
+  );
+
   return (
-    <Panel
+    <div className="space-y-6">
+      <MetricGrid label="Persistent findings">
+        <MetricCard
+          label="New"
+          value={statusCounts.NEW}
+          detail="Needs triage"
+        />
+        <MetricCard
+          label="Investigating"
+          value={statusCounts.INVESTIGATING}
+          detail="Assigned"
+        />
+        <MetricCard
+          label="Acknowledged"
+          value={statusCounts.ACKNOWLEDGED}
+          detail="Reviewed"
+        />
+        <MetricCard
+          label="Resolved"
+          value={statusCounts.RESOLVED}
+          detail="Historical"
+        />
+      </MetricGrid>
+
+      <Panel
       id="alert-management"
-      title="Alert management"
-      description="Persistent findings with evidence observations and an auditable lifecycle. Status changes never alter the underlying detection evidence."
+      title="Alert queue"
+      description="Persistent findings ordered by latest evidence observation."
       badge={
         <span className="rounded-full border border-emerald-400/15 bg-emerald-400/[0.05] px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
           Persistent
@@ -465,7 +513,15 @@ export function AlertManagement() {
         </button>
       }
     >
-      <div className="grid gap-2 border-b border-white/[0.07] px-4 py-3 sm:grid-cols-3 sm:px-5">
+      <div
+        className={
+          selectedAlertId
+            ? "grid min-w-0 xl:grid-cols-[minmax(0,1.4fr)_minmax(360px,0.6fr)]"
+            : "min-w-0"
+        }
+      >
+        <div className="min-w-0">
+      <div className="grid gap-2 border-b border-white/[0.07] px-4 py-3 sm:grid-cols-2 sm:px-5">
         <label className="text-[9px] font-semibold uppercase tracking-wider text-slate-600">
           Status
           <select
@@ -479,23 +535,6 @@ export function AlertManagement() {
             {STATUS_OPTIONS.map((option) => (
               <option key={option} value={option}>
                 {option}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-[9px] font-semibold uppercase tracking-wider text-slate-600">
-          Network
-          <select
-            value={networkFilter}
-            onChange={(event) =>
-              setNetworkFilter(event.target.value as SolanaNetwork | "")
-            }
-            className="mt-1.5 w-full rounded-lg border border-white/[0.08] bg-[#060a11] px-3 py-2 text-xs font-normal tracking-normal text-slate-300 focus:border-cyan-400/40 focus:outline-none"
-          >
-            <option value="">All networks</option>
-            {NETWORK_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {solanaNetworkLabel(option)}
               </option>
             ))}
           </select>
@@ -539,83 +578,92 @@ export function AlertManagement() {
               <span>{alerts.total} persistent finding{alerts.total === 1 ? "" : "s"}</span>
               <span>Newest evidence first</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1050px] text-left text-[10px]">
+            <div className="hidden overflow-x-auto md:block">
+              <table className="ops-table min-w-[760px]">
                 <caption className="sr-only">
                   Persistent Watchtower security alerts
                 </caption>
-                <thead className="border-b border-white/[0.07] bg-white/[0.015] text-[9px] uppercase tracking-wider text-slate-600">
+                <thead>
                   <tr>
-                    <th scope="col" className="px-4 py-3">Alert</th>
-                    <th scope="col" className="px-3 py-3">Token mint</th>
-                    <th scope="col" className="px-3 py-3">Rule</th>
-                    <th scope="col" className="px-3 py-3">Severity</th>
-                    <th scope="col" className="px-3 py-3">Network</th>
-                    <th scope="col" className="px-3 py-3">First seen</th>
-                    <th scope="col" className="px-3 py-3">Last seen</th>
-                    <th scope="col" className="px-3 py-3">Status</th>
-                    <th scope="col" className="px-4 py-3 text-right">Action</th>
+                    <th scope="col">Severity</th>
+                    <th scope="col">Finding</th>
+                    <th scope="col">Token</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" className="text-right">Observed</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.05]">
+                <tbody>
                   {alerts.items.map((item) => (
-                    <tr
-                      key={item.id}
-                      className="align-top transition hover:bg-white/[0.015]"
-                    >
-                      <td className="px-4 py-3">
-                        <p className="font-mono text-slate-300">
-                          ALERT-{shortIdentifier(item.id)}
-                        </p>
-                        <p
-                          className="mt-1 max-w-[250px] truncate text-slate-500"
-                          title={item.description}
-                        >
-                          {item.description}
-                        </p>
-                      </td>
-                      <td className="max-w-[150px] px-3 py-3">
-                        <span
-                          className="block truncate font-mono text-slate-500"
-                          title={item.mint_address}
-                        >
-                          {item.mint_address}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3">
-                        <p className="text-slate-300">{item.title}</p>
-                        <p className="mt-1 font-mono text-[9px] text-slate-600">
-                          {item.rule_id} · v{item.rule_version}
-                        </p>
-                      </td>
+                    <tr key={item.id} className="hover:bg-[var(--sentinel-surface-hover)]">
                       <td className={`px-3 py-3 font-semibold uppercase tracking-wider ${severityStyles[item.severity]}`}>
                         {item.severity}
                       </td>
-                      <td className="px-3 py-3 uppercase text-slate-400">
-                        {solanaNetworkLabel(item.network)}
-                      </td>
-                      <td className="px-3 py-3 text-slate-500">
-                        {formatTimestamp(item.first_seen_at)}
-                      </td>
-                      <td className="px-3 py-3 text-slate-500">
-                        {formatTimestamp(item.last_seen_at)}
-                      </td>
-                      <td className="px-3 py-3">
-                        {statusBadge(item.current_status)}
-                      </td>
-                      <td className="px-4 py-3 text-right">
+                      <td>
                         <button
                           type="button"
                           onClick={() => void openAlert(item)}
-                          className="rounded-lg border border-cyan-400/15 bg-cyan-400/[0.04] px-2.5 py-1.5 text-[9px] font-semibold uppercase tracking-wider text-cyan-200 transition hover:border-cyan-400/30 hover:bg-cyan-400/[0.08]"
+                          className="text-left font-medium text-[var(--sentinel-text)] hover:text-[var(--sentinel-accent)]"
                         >
-                          Open
+                          {item.title}
                         </button>
+                        <p className="mt-1 font-mono text-[10px] text-[var(--sentinel-text-muted)]">
+                          ALERT-{shortIdentifier(item.id)} · {item.rule_id} · v{item.rule_version}
+                        </p>
+                      </td>
+                      <td>
+                        <EvidenceAddress
+                          address={item.mint_address}
+                          label="Copy alert token mint"
+                          compact
+                        />
+                      </td>
+                      <td className="text-[11px] font-medium uppercase text-[var(--sentinel-warning)]">
+                        {item.current_status.replaceAll("_", " ")}
+                      </td>
+                      <td className="whitespace-nowrap text-right text-[11px] text-[var(--sentinel-text-secondary)]">
+                        {formatTimestamp(item.last_seen_at)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+            <div className="divide-y divide-white/[0.05] md:hidden">
+              {alerts.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="px-4 py-3"
+                >
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className={`text-[9px] font-semibold uppercase tracking-wider ${severityStyles[item.severity]}`}>
+                        {item.severity}
+                      </span>
+                      <span className="mt-1 block text-xs font-medium text-slate-200">
+                        {item.title}
+                      </span>
+                    </span>
+                    {statusBadge(item.current_status)}
+                  </span>
+                  <span className="mt-2 block">
+                    <EvidenceAddress
+                      address={item.mint_address}
+                      label="Copy alert token mint"
+                      compact
+                    />
+                  </span>
+                  <span className="mt-1 block font-mono text-[9px] text-slate-600">
+                    {item.rule_id} · {formatTimestamp(item.last_seen_at)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void openAlert(item)}
+                    className="mt-2 text-[9px] font-semibold uppercase tracking-wider text-[var(--sentinel-accent)]"
+                  >
+                    Open evidence
+                  </button>
+                </div>
+              ))}
             </div>
           </>
         ) : (
@@ -626,6 +674,7 @@ export function AlertManagement() {
           />
         )}
       </div>
+        </div>
 
       {selectedAlertId ? (
         isDetailLoading ? (
@@ -650,6 +699,12 @@ export function AlertManagement() {
           />
         ) : null
       ) : null}
-    </Panel>
+      </div>
+      </Panel>
+
+      <EvidenceNotice title="Lifecycle is explicit">
+        Status changes never rewrite historical evidence or prior observations.
+      </EvidenceNotice>
+    </div>
   );
 }

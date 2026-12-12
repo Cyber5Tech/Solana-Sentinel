@@ -3,7 +3,12 @@
 import { useEffect, useState } from "react";
 
 import { CaseIcon, IntelligenceIcon, RefreshIcon, SettingsIcon, ShieldAlertIcon, WatchtowerIcon } from "@/components/dashboard/icons";
-import { Panel } from "@/components/dashboard/panel";
+import {
+  EvidenceNotice,
+  MetricCard,
+  MetricGrid,
+  Panel,
+} from "@/components/dashboard/panel";
 import type { SystemCapabilitiesResponse } from "@/lib/api/capabilities-types";
 import {
   solanaNetworkLabel,
@@ -194,8 +199,44 @@ export function SystemCapabilities() {
     : [];
 
   return (
-    <Panel
-      title="Runtime capabilities"
+    <div className="space-y-6">
+      <MetricGrid label="Environment">
+        <MetricCard
+          label="Environment"
+          value={capabilities?.application.environment ?? "Unavailable"}
+          detail={capabilities ? "Server-managed" : "Capability status unavailable"}
+        />
+        <MetricCard
+          label="Schema"
+          value={
+            capabilities
+              ? `v${capabilities.database.schema_version}`
+              : "Unavailable"
+          }
+          detail={capabilities ? capabilities.database.type.toUpperCase() : "SQLite"}
+        />
+        <MetricCard
+          label="Authentication"
+          value={capabilities ? "Server-managed" : "Unavailable"}
+          detail="Details intentionally hidden"
+        />
+        <MetricCard
+          label="RPC"
+          value={
+            capabilities
+              ? formatSeconds(capabilities.rpc.timeout_seconds)
+              : "Unavailable"
+          }
+          detail={
+            capabilities
+              ? `${capabilities.rpc.max_attempts} attempts`
+              : "No runtime response"
+          }
+        />
+      </MetricGrid>
+
+      <Panel
+      title="Configuration groups"
       description="Read-only configuration reported by the backend. Credentials and infrastructure paths are never returned to the browser."
       badge={<span className={`rounded-full border px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] ${statusStyles}`}>
         {state === "loading"
@@ -398,6 +439,11 @@ export function SystemCapabilities() {
           </div>
         )}
       </div>
-    </Panel>
+      </Panel>
+
+      <EvidenceNotice title="Read-only interface">
+        Secrets and filesystem paths are never exposed to the browser.
+      </EvidenceNotice>
+    </div>
   );
 }

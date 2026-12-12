@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { PageHeader } from "@/components/dashboard/panel";
 import { SentinelInvestigation } from "@/components/sentinel/sentinel-investigation";
 import { TokenDueDiligence } from "@/components/sentinel/token-due-diligence";
 import { SystemCapabilities } from "@/components/settings/system-capabilities";
@@ -13,7 +14,6 @@ import { TokenScanner } from "@/components/watchtower/token-scanner";
 import { WatchlistsWorkspace as WatchlistsManagement } from "@/components/watchlists/watchlists-workspace";
 
 import {
-  ArrowIcon,
   IntelligenceIcon,
   InvestigationIcon,
   ShieldAlertIcon,
@@ -21,51 +21,64 @@ import {
 } from "./icons";
 
 function WorkspacePage({
-  id,
-  eyebrow,
   title,
   description,
   children,
+  actions,
 }: {
-  id: string;
-  eyebrow: string;
   title: string;
   description: string;
   children: ReactNode;
+  actions?: ReactNode;
 }) {
   return (
-    <main
-      id={id}
-      className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 xl:px-8"
-    >
-      <header className="mb-5 rounded-2xl border border-cyan-400/[0.1] bg-[#0a111b] px-5 py-5 sm:px-6">
-        <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-cyan-400">
-          {eyebrow}
-        </p>
-        <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-white">
-          {title}
-        </h2>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-          {description}
-        </p>
-      </header>
-      <div className="grid gap-5">{children}</div>
-    </main>
+    <div className="ops-page">
+      <PageHeader title={title} description={description} actions={actions} />
+      <div className="grid min-w-0 gap-4">{children}</div>
+    </div>
   );
 }
 
 export function WatchtowerWorkspace() {
   return (
     <WorkspacePage
-      id="watchtower"
-      eyebrow="Monitoring engine"
       title="Watchtower"
-      description="Inspect Solana mints, analyze holder evidence, review token market context and run deterministic detection rules."
+      description="Inspect a mint across evidence workflows and run deterministic detection."
     >
       <DetectionConsole />
-      <MintInspector />
-      <HolderIntelligence />
+    </WorkspacePage>
+  );
+}
+
+export function OnchainScannerWorkspace() {
+  return (
+    <WorkspacePage
+      title="Onchain Scanner"
+      description="Inspect CoinGecko market, liquidity, turnover and pool context."
+    >
       <TokenScanner />
+    </WorkspacePage>
+  );
+}
+
+export function MintInspectorWorkspace() {
+  return (
+    <WorkspacePage
+      title="Mint Inspector"
+      description="Inspect SPL Token or Token-2022 account state and RPC provenance."
+    >
+      <MintInspector />
+    </WorkspacePage>
+  );
+}
+
+export function HolderIntelligenceWorkspace() {
+  return (
+    <WorkspacePage
+      title="Holder Intelligence"
+      description="Analyze the largest token accounts with explicit sample coverage."
+    >
+      <HolderIntelligence />
     </WorkspacePage>
   );
 }
@@ -73,10 +86,8 @@ export function WatchtowerWorkspace() {
 export function AlertsWorkspace() {
   return (
     <WorkspacePage
-      id="alerts-workspace"
-      eyebrow="Persistent findings"
       title="Alert Management"
-      description="Triage evidence-backed Watchtower findings while preserving observations, status history and provenance."
+      description="Triage persistent findings and related investigations."
     >
       <AlertManagement />
     </WorkspacePage>
@@ -86,16 +97,28 @@ export function AlertsWorkspace() {
 export function SentinelWorkspace() {
   return (
     <WorkspacePage
-      id="sentinel"
-      eyebrow="Investigation engine"
       title="Sentinel"
-      description="Launch a token-first due-diligence agent or investigate an existing alert and detection evaluation with evidence-cited analysis."
+      description="Investigate stored evidence with confidence and uncertainty."
     >
-      <TokenDueDiligence />
-      <SentinelInvestigation
-        title="Alert and evaluation investigation"
-        description="Continue the existing evidence-grounded Sentinel workflow for a persistent alert or historical Watchtower evaluation."
-      />
+      <details open className="ops-data-surface">
+        <summary className="cursor-pointer border-b border-[var(--sentinel-border-subtle)] px-4 py-3 text-xs font-medium text-[var(--sentinel-text)]">
+          Token due diligence
+        </summary>
+        <div className="p-4">
+          <TokenDueDiligence />
+        </div>
+      </details>
+      <details className="ops-data-surface">
+        <summary className="cursor-pointer px-4 py-3 text-xs font-medium text-[var(--sentinel-text)]">
+          Alert and evaluation investigation
+        </summary>
+        <div className="p-4">
+          <SentinelInvestigation
+            title="Alert and evaluation investigation"
+            description="Select stored Watchtower evidence, run an explicit investigation and review the citation-bound report."
+          />
+        </div>
+      </details>
     </WorkspacePage>
   );
 }
@@ -103,15 +126,13 @@ export function SentinelWorkspace() {
 export function InvestigationsWorkspace() {
   return (
     <WorkspacePage
-      id="investigations"
-      eyebrow="Investigation workspace"
       title="Investigations"
-      description="Select an alert or evaluation, run evidence-grounded analysis and reopen previous reports."
+      description="Review immutable reports and reopen evidence-grounded analyses."
     >
       <SentinelInvestigation
         id="sentinel-investigation"
         title="Investigation reports"
-        description="Review prior Sentinel reports or start a new investigation from stored Watchtower evidence."
+        description="Review previous reports or start a new investigation from persistent Watchtower evidence."
       />
     </WorkspacePage>
   );
@@ -120,10 +141,8 @@ export function InvestigationsWorkspace() {
 export function ThreatIntelligenceWorkspace() {
   return (
     <WorkspacePage
-      id="threat-intelligence"
-      eyebrow="Intelligence workspace"
       title="Threat Intelligence"
-      description="Query provider-attributed external claims while keeping Watchtower evidence and Sentinel analysis separate."
+      description="Browse historical third-party observations separately from direct evidence."
     >
       <ThreatIntelligenceManagement />
     </WorkspacePage>
@@ -133,10 +152,8 @@ export function ThreatIntelligenceWorkspace() {
 export function WatchlistsWorkspace() {
   return (
     <WorkspacePage
-      id="watchlists"
-      eyebrow="Monitoring scope"
       title="Watchlists"
-      description="Manage addresses and assets that require enhanced monitoring."
+      description="Manage mints and programs with explicit monitoring state."
     >
       <WatchlistsManagement />
     </WorkspacePage>
@@ -146,10 +163,8 @@ export function WatchlistsWorkspace() {
 export function SettingsWorkspace() {
   return (
     <WorkspacePage
-      id="settings"
-      eyebrow="Workspace configuration"
       title="Settings"
-      description="Review the current security workspace and service configuration."
+      description="Review sanitized environment capabilities without exposing secrets."
     >
       <SystemCapabilities />
     </WorkspacePage>
@@ -178,20 +193,18 @@ export function WorkspaceShortcut({
   return (
     <Link
       href={href}
-      className="group rounded-xl border border-white/[0.07] bg-[#0b111b] p-4 transition hover:border-cyan-400/20 hover:bg-[#0d1521]"
+      className="group flex min-h-14 items-center gap-3 rounded-md border border-[var(--sentinel-border)] bg-[var(--sentinel-surface)] px-4 py-3 transition hover:border-[var(--sentinel-border-strong)] hover:bg-[var(--sentinel-surface-hover)]"
     >
-      <span className="grid h-9 w-9 place-items-center rounded-lg border border-white/[0.07] bg-white/[0.025] text-cyan-300">
+      <span className="grid h-8 w-8 place-items-center rounded-md border border-[var(--sentinel-border)] text-[var(--sentinel-text-secondary)]">
         <Icon className="h-4 w-4" />
       </span>
-      <span className="mt-3 block text-sm font-semibold text-slate-200">
-        {label}
-      </span>
-      <span className="mt-1 block text-xs leading-5 text-slate-500">
-        {description}
-      </span>
-      <span className="mt-3 inline-flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-wider text-slate-600 group-hover:text-cyan-300">
-        Open workspace
-        <ArrowIcon className="h-3.5 w-3.5" />
+      <span className="min-w-0">
+        <span className="block text-xs font-semibold text-[var(--sentinel-text)]">
+          {label}
+        </span>
+        <span className="mt-0.5 block text-[10px] leading-4 text-[var(--sentinel-text-muted)]">
+          {description}
+        </span>
       </span>
     </Link>
   );

@@ -3,8 +3,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .networks import HistoricalSolanaNetwork, SupportedSolanaNetwork
+
 TargetType = Literal["wallet", "mint", "program"]
-WatchlistNetwork = Literal["devnet", "mainnet-beta", "testnet", "custom"]
+WatchlistNetwork = HistoricalSolanaNetwork
 ScanStatus = Literal["complete", "partial", "failed"]
 EvidenceCompleteness = Literal["complete", "partial", "unavailable"]
 
@@ -56,7 +58,7 @@ class WatchlistUpdateRequest(BaseModel):
 class WatchlistTargetCreateRequest(BaseModel):
     address: str = Field(min_length=32, max_length=44)
     target_type: TargetType
-    network: WatchlistNetwork
+    network: SupportedSolanaNetwork = "mainnet-beta"
     label: str | None = Field(default=None, max_length=100)
     description: str | None = Field(default=None, max_length=500)
 

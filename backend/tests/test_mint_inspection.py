@@ -95,8 +95,8 @@ def rpc_response(
 async def test_client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    network: str = "devnet",
-    rpc_url: str = "https://api.devnet.solana.com",
+    network: str = "mainnet-beta",
+    rpc_url: str = "https://api.mainnet-beta.solana.com",
 ) -> AsyncIterator[httpx.AsyncClient]:
     settings = Settings(
         _env_file=None,
@@ -162,8 +162,11 @@ class MintInspectionTests(IsolatedAsyncioTestCase):
             "native-mint-zero-supply",
         )
         self.assertIn("native token accounts", payload["supply_note"])
-        self.assertEqual(payload["source"]["network"], "devnet")
-        self.assertEqual(payload["source"]["rpc_host"], "api.devnet.solana.com")
+        self.assertEqual(payload["source"]["network"], "mainnet-beta")
+        self.assertEqual(
+            payload["source"]["rpc_host"],
+            "api.mainnet-beta.solana.com",
+        )
         self.assertEqual(payload["risk_analysis"], "not_provided")
 
     async def test_ordinary_spl_token_keeps_standard_supply_semantics(
@@ -256,7 +259,7 @@ class MintInspectionTests(IsolatedAsyncioTestCase):
         self.assertEqual(source["network"], "mainnet-beta")
         self.assertEqual(source["rpc_host"], "api.mainnet-beta.solana.com")
 
-    async def test_custom_rpc_credentials_are_not_returned(self) -> None:
+    async def test_mainnet_rpc_credentials_are_not_returned(self) -> None:
         mint_data = base_mint(mint_authority=None, freeze_authority=None)
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -264,9 +267,9 @@ class MintInspectionTests(IsolatedAsyncioTestCase):
 
         async with test_client(
             handler,
-            network="custom",
             rpc_url=(
-                "https://rpc-user:rpc-secret@rpc.example.invalid/"
+                "https://rpc-user:rpc-secret@"
+                "solana-mainnet.g.alchemy.com/"
                 "solana?api-key=top-secret"
             ),
         ) as client:
@@ -277,8 +280,11 @@ class MintInspectionTests(IsolatedAsyncioTestCase):
 
         self.assertEqual(response.status_code, 200)
         source = response.json()["source"]
-        self.assertEqual(source["network"], "custom")
-        self.assertEqual(source["rpc_host"], "rpc.example.invalid")
+        self.assertEqual(source["network"], "mainnet-beta")
+        self.assertEqual(
+            source["rpc_host"],
+            "solana-mainnet.g.alchemy.com",
+        )
         self.assertNotIn("rpc-user", response.text)
         self.assertNotIn("rpc-secret", response.text)
         self.assertNotIn("top-secret", response.text)
@@ -388,14 +394,13 @@ class SolanaNetworkValidationTests(TestCase):
             300,
         )
 
-    def test_devnet_remains_explicitly_selectable(self) -> None:
-        settings = Settings(
-            _env_file=None,
-            solana_network="devnet",
-            solana_rpc_url="https://api.devnet.solana.com",
-        )
-
-        self.assertEqual(settings.solana_network, "devnet")
+    def test_devnet_selection_is_rejected(self) -> None:
+        with self.assertRaises(ValidationError):
+            Settings(
+                _env_file=None,
+                solana_network="devnet",
+                solana_rpc_url="https://api.devnet.solana.com",
+            )
 
     def test_environment_examples_default_to_mainnet_beta(self) -> None:
         backend_directory = Path(__file__).resolve().parents[1]
@@ -412,22 +417,25 @@ class SolanaNetworkValidationTests(TestCase):
             "YOUR_ALCHEMY_API_KEY",
             backend_example,
         )
-        self.assertIn(
-            "# SOLANA_NETWORK=devnet",
-            backend_example,
-        )
+        self.assertNotIn("SOLANA_NETWORK=devnet", backend_example)
         self.assertIn(
             "SENTINEL_AUTH_MODE=local",
             frontend_example,
         )
         self.assertNotRegex(frontend_example, r"(?m)^NEXT_PUBLIC_")
 
-    def test_devnet_rejects_official_mainnet_rpc(self) -> None:
+    def test_unsupported_network_overrides_are_rejected(self) -> None:
         with self.assertRaises(ValidationError):
             Settings(
                 _env_file=None,
-                solana_network="devnet",
+                solana_network="testnet",
                 solana_rpc_url="https://api.mainnet-beta.solana.com",
+            )
+        with self.assertRaises(ValidationError):
+            Settings(
+                _env_file=None,
+                solana_network="custom",
+                solana_rpc_url="https://rpc.example.invalid",
             )
 
     def test_mainnet_rejects_official_devnet_rpc(self) -> None:
@@ -436,6 +444,13 @@ class SolanaNetworkValidationTests(TestCase):
                 _env_file=None,
                 solana_network="mainnet-beta",
                 solana_rpc_url="https://api.devnet.solana.com",
+            )
+
+    def test_mainnet_rejects_malformed_rpc_url(self) -> None:
+        with self.assertRaises(ValidationError):
+            Settings(
+                _env_file=None,
+                solana_rpc_url="not-an-absolute-rpc-url",
             )
 
     def test_trading_threshold_relationships_are_validated(self) -> None:

@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from watchtower.addresses import normalize_solana_mint_address
 
+from .networks import SupportedSolanaNetwork
+
 
 class HolderAnalysisRequest(BaseModel):
     """Request body for partial holder concentration analysis."""
@@ -76,7 +78,7 @@ class HolderAnalysisSource(BaseModel):
     name: Literal["Solana JSON-RPC"] = "Solana JSON-RPC"
     methods: list[str]
     commitment: Literal["confirmed"] = "confirmed"
-    network: Literal["devnet", "mainnet-beta", "testnet", "custom"]
+    network: SupportedSolanaNetwork
     rpc_host: str
 
 

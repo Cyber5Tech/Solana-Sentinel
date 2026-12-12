@@ -74,8 +74,8 @@ present, describe it as unavailable or not evaluated rather than inferring that
 a provider was called. State that a provider was not called only when the
 packet explicitly says so.
 
-Mainnet Beta market observations must not be applied to Devnet, Testnet or
-custom-network conclusions. If market data is missing, stale, partial or
+Mainnet Beta market observations must not be applied to historical
+non-Mainnet conclusions. If market data is missing, stale, partial or
 network-mismatched, say so. Never extrapolate holders, security scores,
 malicious intent, fraud, a rug pull, or token safety. Extension and authority
 presence are contextual observations, not proof of malicious behavior.

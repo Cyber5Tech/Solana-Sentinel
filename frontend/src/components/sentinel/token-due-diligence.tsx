@@ -12,7 +12,13 @@ import {
   TokenIcon,
   WatchtowerIcon,
 } from "@/components/dashboard/icons";
-import { EmptyState, Panel } from "@/components/dashboard/panel";
+import {
+  EmptyState,
+  EvidenceNotice,
+  MetricCard,
+  MetricGrid,
+  Panel,
+} from "@/components/dashboard/panel";
 import type { SystemCapabilitiesResponse } from "@/lib/api/capabilities-types";
 import type {
   CollectionStatus,
@@ -21,13 +27,11 @@ import type {
   DueDiligenceEvidenceItem,
   DueDiligenceListResponse,
   DueDiligenceSource,
-  SolanaNetwork,
   TokenDueDiligenceReport,
 } from "@/lib/api/due-diligence-types";
-import {
-  solanaNetworkLabel,
-  solanaNetworkOptionLabel,
-} from "@/lib/solana-networks";
+import { describeApiFailure } from "@/lib/demo-contract.mjs";
+import { solanaNetworkLabel } from "@/lib/solana-networks";
+import { useSentinelMint } from "@/lib/use-sentinel-mint";
 
 const evidenceCategoryLabels: Record<
   DueDiligenceEvidenceItem["category"],
@@ -75,7 +79,12 @@ async function parseResponse<T>(response: Response): Promise<T> {
   };
   if (!response.ok) {
     throw new Error(
-      payload.error ?? payload.detail ?? "Sentinel request failed.",
+      describeApiFailure({
+        status: response.status,
+        detail: payload.error ?? payload.detail,
+        retryAfter: response.headers.get("retry-after"),
+        fallback: "Sentinel request failed.",
+      }),
     );
   }
   return payload;
@@ -643,8 +652,7 @@ export function TokenDueDiligence() {
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(
     null,
   );
-  const [mintAddress, setMintAddress] = useState("");
-  const [network, setNetwork] = useState<SolanaNetwork | "">("");
+  const [mintAddress, setMintAddress] = useSentinelMint();
   const [report, setReport] = useState<TokenDueDiligenceReport | null>(null);
   const [history, setHistory] = useState<DueDiligenceListResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -668,7 +676,6 @@ export function TokenDueDiligence() {
         );
         if (!cancelled) {
           setCapabilities(payload);
-          setNetwork(payload.rpc.network);
         }
       } catch (loadError) {
         if (!cancelled) {
@@ -724,14 +731,20 @@ export function TokenDueDiligence() {
         capabilities?.ai.credentials_configured &&
           capabilities.capabilities.token_due_diligence &&
           mintAddress.trim().length >= 32 &&
-          mintAddress.trim().length <= 44 &&
-          network,
+          mintAddress.trim().length <= 44,
       ) && !isInvestigating,
-    [capabilities, isInvestigating, mintAddress, network],
+    [capabilities, isInvestigating, mintAddress],
   );
 
   async function runDueDiligence() {
-    if (!canRun || !network) return;
+    if (!canRun) return;
+    if (
+      !window.confirm(
+        "Run the due-diligence agent? This sends the bounded evidence packet to the configured AI provider and may consume AI credits.",
+      )
+    ) {
+      return;
+    }
     setError(null);
     setReport(null);
     setSelectedEvidenceId(null);
@@ -747,7 +760,7 @@ export function TokenDueDiligence() {
           },
           body: JSON.stringify({
             mint_address: mintAddress.trim(),
-            network,
+            network: "mainnet-beta",
           }),
           cache: "no-store",
         },
@@ -790,9 +803,39 @@ export function TokenDueDiligence() {
   }
 
   return (
-    <Panel
+    <div className="space-y-6">
+      <MetricGrid label="Investigation source">
+        <MetricCard
+          label="Source"
+          value={report?.identity.symbol ?? "Token"}
+          detail={report ? report.identity.name ?? "Due diligence" : "Explicit action only"}
+        />
+        <MetricCard
+          label="Mint"
+          value={
+            report
+              ? `${report.mint_address.slice(0, 6)}…${report.mint_address.slice(-4)}`
+              : mintAddress
+                ? `${mintAddress.slice(0, 6)}…${mintAddress.slice(-4)}`
+                : "—"
+          }
+          detail="Mainnet Beta"
+        />
+        <MetricCard
+          label="Evidence"
+          value={report ? report.evidence_items.length : "—"}
+          detail={report ? "Citation-bound" : "Not collected"}
+        />
+        <MetricCard
+          label="AI credits"
+          value={report ? "Used" : "0 used"}
+          detail="Explicit launch only"
+        />
+      </MetricGrid>
+
+      <Panel
       id="token-due-diligence"
-      title="Token Due Diligence Agent"
+      title="Due diligence report"
       description="One evidence-cited report combining CoinGecko market context, direct Solana observations, partial holder intelligence, Watchtower findings, persistent alerts and stored third-party context."
       badge={
         <span className="rounded-full border border-cyan-400/15 bg-cyan-400/[0.05] px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-cyan-300">
@@ -825,27 +868,21 @@ export function TokenDueDiligence() {
               className="mt-1.5 w-full rounded-lg border border-white/[0.08] bg-[#060a11] px-3 py-2.5 font-mono text-xs font-normal tracking-normal text-slate-300 placeholder:font-sans placeholder:text-slate-700 focus:border-cyan-400/40 focus:outline-none"
             />
           </label>
-          <label className="text-[9px] font-semibold uppercase tracking-wider text-slate-600">
-            Configured network
-            <select
-              value={network}
-              disabled={!capabilities}
-              onChange={(event) =>
-                setNetwork(event.target.value as SolanaNetwork)
-              }
-              className="mt-1.5 w-full rounded-lg border border-white/[0.08] bg-[#060a11] px-3 py-2.5 text-xs font-normal tracking-normal text-slate-300 focus:border-cyan-400/40 focus:outline-none disabled:opacity-50"
-            >
-              {network ? (
-                <option value={network}>
-                  {solanaNetworkOptionLabel(network)}
-                </option>
-              ) : (
-                <option value="">
-                  {capabilitiesError ? "Unavailable" : "Loading…"}
-                </option>
-              )}
-            </select>
-          </label>
+          <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-600">
+            Deployment network
+            <div className="mt-1.5 rounded-lg border border-white/[0.08] bg-[#060a11] px-3 py-2.5">
+              <p className="text-xs font-normal tracking-normal text-slate-300">
+                {capabilities
+                  ? solanaNetworkLabel(capabilities.rpc.network)
+                  : capabilitiesError
+                    ? "Unavailable"
+                    : "Loading..."}
+              </p>
+              <p className="mt-1 text-[9px] normal-case tracking-normal text-slate-600">
+                Mainnet Beta is the only supported network.
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => void runDueDiligence()}
@@ -1014,6 +1051,12 @@ export function TokenDueDiligence() {
           />
         )}
       </div>
-    </Panel>
+      </Panel>
+
+      <EvidenceNotice title="Assistance only">
+        AI limitations remain visible and citation-bound. Missing third-party
+        intelligence is not a clean result.
+      </EvidenceNotice>
+    </div>
   );
 }

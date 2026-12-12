@@ -1,3 +1,5 @@
+import type { HistoricalSolanaNetwork } from "../solana-networks";
+
 export type RuleStatus =
   | "alert"
   | "clear"
@@ -27,7 +29,7 @@ export interface DetectionAlert {
   evidence_source: string;
   evidence_completeness: "complete" | "partial" | "unavailable";
   mint_address: string;
-  network: "devnet" | "mainnet-beta" | "testnet" | "custom";
+  network: HistoricalSolanaNetwork;
   observed_at: string;
   verdict: "no_automatic_verdict";
 }
@@ -43,7 +45,7 @@ export interface DetectionEvidenceSnapshot {
 
 export interface DetectionResponse {
   mint_address: string;
-  network: "devnet" | "mainnet-beta" | "testnet" | "custom";
+  network: HistoricalSolanaNetwork;
   rpc_host: string;
   observed_at: string;
   overall_status: "alerts_present" | "no_alerts" | "insufficient_data";

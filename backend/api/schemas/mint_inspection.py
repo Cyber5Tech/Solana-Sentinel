@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from watchtower.addresses import normalize_solana_mint_address
 
+from .networks import SupportedSolanaNetwork
+
 
 class MintInspectionRequest(BaseModel):
     """Request body for read-only Solana mint inspection."""
@@ -53,7 +55,7 @@ class MintInspectionSource(BaseModel):
     name: Literal["Solana JSON-RPC"] = "Solana JSON-RPC"
     method: Literal["getAccountInfo"] = "getAccountInfo"
     commitment: Literal["confirmed"] = "confirmed"
-    network: Literal["devnet", "mainnet-beta", "testnet", "custom"]
+    network: SupportedSolanaNetwork
     rpc_host: str
 
 

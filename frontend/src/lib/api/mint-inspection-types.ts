@@ -1,3 +1,5 @@
+import type { SupportedSolanaNetwork } from "../solana-networks";
+
 export type AuthorityStatus = "present" | "revoked" | "unknown";
 
 export interface AuthorityState {
@@ -27,7 +29,7 @@ export interface MintInspectionSource {
   name: "Solana JSON-RPC";
   method: "getAccountInfo";
   commitment: "confirmed";
-  network: "devnet" | "mainnet-beta" | "testnet" | "custom";
+  network: SupportedSolanaNetwork;
   rpc_host: string;
 }
 

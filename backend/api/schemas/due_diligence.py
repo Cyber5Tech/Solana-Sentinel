@@ -5,9 +5,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from watchtower.addresses import normalize_solana_mint_address
 
+from .networks import HistoricalSolanaNetwork, SupportedSolanaNetwork
 from .watchlists import AssociatedAlertSummary
 
-SolanaNetwork = Literal["devnet", "mainnet-beta", "testnet", "custom"]
+SolanaNetwork = HistoricalSolanaNetwork
 ConfidenceLevel = Literal["low", "medium", "high"]
 CollectionStatus = Literal["complete", "partial", "unavailable"]
 DDSourceStatus = Literal["available", "partial", "unavailable", "not_evaluated"]
@@ -23,7 +24,7 @@ class DueDiligenceRequest(BaseModel):
         max_length=44,
         examples=["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"],
     )
-    network: SolanaNetwork
+    network: SupportedSolanaNetwork = "mainnet-beta"
 
     @field_validator("mint_address", mode="before")
     @classmethod

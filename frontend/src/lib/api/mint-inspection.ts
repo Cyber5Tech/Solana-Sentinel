@@ -10,6 +10,7 @@ export class BackendMintInspectionError extends Error {
     readonly code: "configuration" | "network" | "timeout" | "upstream",
     message: string,
     readonly status?: number,
+    readonly retryAfter?: string | null,
   ) {
     super(message);
     this.name = "BackendMintInspectionError";
@@ -105,6 +106,7 @@ export async function inspectBackendMint(
           errorPayload.detail ??
           "Mint inspection failed.",
         response.status,
+        response.headers.get("retry-after"),
       );
     }
 

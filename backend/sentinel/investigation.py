@@ -23,6 +23,7 @@ from .errors import (
     InvestigationStorageError,
     InvalidAIResponseError,
     InvalidEvidenceReferenceError,
+    UnsupportedAIVerdictError,
 )
 from .evidence import (
     EvidencePacket,
@@ -31,22 +32,84 @@ from .evidence import (
 )
 from .provider import InvestigationProvider
 
+VERDICT_SUBJECT_PATTERN = (
+    r"(?:it|(?:the|this|that|a|an)?\s*(?:token|asset|mint))"
+)
+VERDICT_OBJECT_PATTERN = (
+    r"(?:safe|malicious|scam|fraud|rug\s+pull)"
+)
 FORBIDDEN_VERDICT_PATTERNS = (
     re.compile(
-        r"\b(?:the|this)\s+(?:token|asset|mint)\s+"
-        r"(?:is|appears to be)\s+(?:safe|malicious)\b",
+        rf"\b{VERDICT_SUBJECT_PATTERN}\s+"
+        r"(?:is|was|seems?|appears?|looks?)"
+        r"(?:\s+to\s+be)?\s+"
+        r"(?:(?:likely|probably|almost\s+certainly)\s+)?"
+        r"(?:not\s+)?(?:a\s+)?(?:likely\s+)?"
+        rf"{VERDICT_OBJECT_PATTERN}\b",
         re.IGNORECASE,
     ),
     re.compile(
         r"\b(?:conclude|confirm|declare)\b.{0,80}"
-        r"\b(?:token|asset)\b.{0,40}\b(?:safe|malicious)\b",
+        r"(?:\b(?:token|asset|mint)\b.{0,50})?"
+        rf"(?:not\s+)?{VERDICT_OBJECT_PATTERN}\b",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:the|this)\s+(?:token|asset|mint)\s+"
-        r"(?:is|was)\s+(?:a\s+)?(?:scam|fraud|rug pull)\b",
+        r"^\s*(?:is|was|seems?|appears?|looks?)"
+        r"(?:\s+to\s+be)?\s+"
+        r"(?:(?:likely|probably|almost\s+certainly)\s+)?"
+        r"(?:not\s+)?(?:a\s+)?(?:likely\s+)?"
+        rf"{VERDICT_OBJECT_PATTERN}\b",
         re.IGNORECASE,
     ),
+    re.compile(
+        r"\b(?:likely|probably|almost\s+certainly)\s+"
+        r"(?:safe|malicious|(?:a\s+)?(?:scam|fraud|rug\s+pull))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:no|zero)\s+(?:material\s+)?risk\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:risk[-\s]?free|not\s+a\s+(?:scam|fraud|rug\s+pull))\b",
+        re.IGNORECASE,
+    ),
+)
+UNCERTAINTY_COMPLEMENT_PATTERN = re.compile(
+    r"\b(?:"
+    r"(?:(?:cannot|can't|unable\s+to)\s+"
+    r"(?:determine|confirm|conclude|establish|assess|say)|"
+    r"(?:do(?:es)?\s+not|did\s+not)\s+"
+    r"(?:establish|confirm|determine|conclude|show|support|indicate|"
+    r"demonstrate))[\s\S]{0,80}?\b(?:whether|if|that)\b"
+    r"|(?:assess|check|confirm|determine|establish|evaluate|inspect|"
+    r"investigate|review|test|verify)[\s\S]{0,60}?\b(?:whether|if)\b"
+    r"|(?:inconclusive|unclear|uncertain|unknown)"
+    r"[\s\S]{0,60}?\b(?:whether|if)\b"
+    r"|(?:no\s+(?:reliable\s+)?evidence|insufficient\s+evidence|"
+    r"not\s+enough\s+evidence|evidence\s+is\s+insufficient)"
+    r"[\s\S]{0,80}?\b(?:whether|if|that)\b"
+    r")",
+    re.IGNORECASE,
+)
+QUESTION_SENTENCE_PATTERN = re.compile(
+    r"(^|(?<=[.!?;:])\s*)"
+    r"(?:is|are|was|were|can|could|should|would|will|does|do|did|"
+    r"has|have|how|what|which|who|why)\b[^.!?]*\?",
+    re.IGNORECASE,
+)
+UNCERTAINTY_ALTERNATIVE_PATTERN = re.compile(
+    r"\b(?:whether|if|that)\b[^.!?;:]*",
+    re.IGNORECASE,
+)
+CLAUSE_BOUNDARY_PATTERN = re.compile(
+    r"(?<=[.!?;:])|\r?\n+|,\s*|"
+    r"\s+[—–-]\s+|"
+    r"\s+(?:even\s+though|although|though|while|and|or|but|nor|yet|"
+    r"so|therefore|however|nevertheless|nonetheless|whereas|despite|"
+    r"because|since)\s+",
+    re.IGNORECASE,
 )
 
 SYSTEM_PROMPT = """You are Sentinel, an evidence-grounded blockchain security
@@ -74,10 +137,9 @@ recommended step should cite evidence when its rationale depends on facts.
 Never cite an ID that is not in the packet.
 
 Never declare a token safe or malicious and never create a security score.
-Never claim safety because evidence is unavailable. Explicitly distinguish
-Devnet evidence from Mainnet Beta evidence: Devnet observations cannot support
-Mainnet conclusions. No automatic verdict is permitted. State limitations
-when evidence is insufficient.
+Never claim safety because evidence is unavailable. Historical observations
+from a non-Mainnet network cannot support Mainnet conclusions. No automatic
+verdict is permitted. State limitations when evidence is insufficient.
 
 Return exactly one JSON object with this structure:
 {
@@ -248,24 +310,75 @@ def _all_evidence_ids(draft: InvestigationDraft) -> Iterable[str]:
 
 
 def _reject_forbidden_verdicts(draft: InvestigationDraft) -> None:
-    text = " ".join(
-        [
-            draft.investigation_summary,
-            *(item.claim for item in draft.verified_observations),
-            *(item.claim for item in draft.analysis),
-            *(item.description for item in draft.evidence_gaps),
-            *(
-                f"{item.action} {item.rationale}"
-                for item in draft.recommended_steps
-            ),
-            draft.confidence_assessment.rationale,
-            *draft.limitations,
-        ]
+    texts = (
+        draft.investigation_summary,
+        *(item.claim for item in draft.verified_observations),
+        *(item.claim for item in draft.analysis),
+        *(item.description for item in draft.evidence_gaps),
+        *(
+            text
+            for item in draft.recommended_steps
+            for text in (item.action, item.rationale)
+        ),
+        draft.confidence_assessment.rationale,
+        *draft.limitations,
     )
-    if any(pattern.search(text) for pattern in FORBIDDEN_VERDICT_PATTERNS):
-        raise InvalidAIResponseError(
-            "The AI provider returned an unsupported security verdict."
+    for text in texts:
+        for clause in _claim_clauses(
+            _protect_uncertainty_alternatives(
+                _mask_investigative_questions(text)
+            )
+        ):
+            if not _contains_forbidden_verdict(clause):
+                continue
+            raise UnsupportedAIVerdictError(
+                "The AI provider returned an unsupported security verdict."
+            )
+
+
+def _mask_investigative_questions(text: str) -> str:
+    """Remove interrogative text so a question is not treated as a verdict."""
+
+    return QUESTION_SENTENCE_PATTERN.sub(" investigative question ", text)
+
+
+def _protect_uncertainty_alternatives(text: str) -> str:
+    """Keep uncertain alternatives such as 'safe or malicious' together."""
+
+    def protect(match: re.Match[str]) -> str:
+        return re.sub(
+            r"\bor\s+(?=(?:(?:likely|probably|almost\s+certainly)\s+)?"
+            r"(?:safe|malicious|(?:a\s+)?(?:scam|fraud|rug\s+pull))\b)",
+            " plus ",
+            match.group(0),
+            flags=re.IGNORECASE,
         )
+
+    return UNCERTAINTY_ALTERNATIVE_PATTERN.sub(protect, text)
+
+
+def _claim_clauses(text: str) -> Iterable[str]:
+    """Yield independent propositions so uncertainty cannot span a boundary."""
+
+    for clause in CLAUSE_BOUNDARY_PATTERN.split(text):
+        normalized_clause = clause.strip()
+        if normalized_clause:
+            yield normalized_clause
+
+
+def _contains_forbidden_verdict(clause: str) -> bool:
+    uncertainty_complement = UNCERTAINTY_COMPLEMENT_PATTERN.search(clause)
+    protected_start = (
+        uncertainty_complement.start()
+        if uncertainty_complement is not None
+        else None
+    )
+    for pattern in FORBIDDEN_VERDICT_PATTERNS:
+        for match in pattern.finditer(clause):
+            if protected_start is not None and match.start() >= protected_start:
+                continue
+            return True
+    return False
 
 
 def _ordered_unique(values: Iterable[str]) -> list[str]:

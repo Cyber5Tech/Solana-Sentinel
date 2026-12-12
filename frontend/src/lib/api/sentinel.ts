@@ -4,7 +4,7 @@ import type {
 } from "./sentinel-types";
 import type {
   DueDiligenceListResponse,
-  SolanaNetwork,
+  DueDiligenceRequestNetwork,
   TokenDueDiligenceReport,
 } from "./due-diligence-types";
 import { getProtectedBackendHeaders } from "./backend-auth";
@@ -16,7 +16,12 @@ const INVESTIGATIONS_PATH = "/api/v1/sentinel/investigations";
 const DUE_DILIGENCE_PATH = "/api/v1/sentinel/due-diligence";
 
 export class BackendSentinelError extends Error {
-  constructor(message: string, readonly status?: number) {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly code?: string,
+    readonly retryAfter?: string | null,
+  ) {
     super(message);
     this.name = "BackendSentinelError";
   }
@@ -76,14 +81,25 @@ async function sentinelRequest<T>(
     }
 
     if (!response.ok) {
-      const errorPayload = payload as { detail?: unknown; error?: unknown };
+      const errorPayload = payload as {
+        detail?: unknown;
+        error?: unknown;
+        code?: unknown;
+      };
       const message =
         typeof errorPayload.detail === "string"
           ? errorPayload.detail
           : typeof errorPayload.error === "string"
             ? errorPayload.error
             : "Sentinel investigation failed.";
-      throw new BackendSentinelError(message, response.status);
+      throw new BackendSentinelError(
+        message,
+        response.status,
+        typeof errorPayload.code === "string"
+          ? errorPayload.code
+          : undefined,
+        response.headers.get("retry-after"),
+      );
     }
     if (typeof payload !== "object" || payload === null) {
       throw new BackendSentinelError("Backend returned an invalid response.");
@@ -136,7 +152,7 @@ export function getBackendInvestigation(
 
 export function runBackendDueDiligence(input: {
   mint_address: string;
-  network: SolanaNetwork;
+  network: DueDiligenceRequestNetwork;
 }): Promise<TokenDueDiligenceReport> {
   return sentinelRequest<TokenDueDiligenceReport>(
     DUE_DILIGENCE_PATH,

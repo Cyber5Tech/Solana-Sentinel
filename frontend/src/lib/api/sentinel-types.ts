@@ -1,6 +1,8 @@
+import type { HistoricalSolanaNetwork } from "../solana-networks";
+
 export type InvestigationSourceType = "alert" | "evaluation";
 export type ConfidenceLevel = "low" | "medium" | "high";
-export type SolanaNetwork = "devnet" | "mainnet-beta" | "testnet" | "custom";
+export type SolanaNetwork = HistoricalSolanaNetwork;
 
 export interface EvidenceClaim {
   claim: string;

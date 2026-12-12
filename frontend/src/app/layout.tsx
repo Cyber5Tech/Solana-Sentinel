@@ -23,9 +23,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      data-scroll-behavior="smooth"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-[#060a11] text-slate-100">
+      <body className="min-h-full bg-[var(--sentinel-bg)] text-[var(--sentinel-text)]">
         <OperatorGate>{children}</OperatorGate>
       </body>
     </html>

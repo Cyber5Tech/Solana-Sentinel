@@ -1,4 +1,6 @@
-export type SolanaNetwork = "devnet" | "mainnet-beta" | "testnet" | "custom";
+import type { SupportedSolanaNetwork } from "../solana-networks";
+
+export type SolanaNetwork = SupportedSolanaNetwork;
 
 export interface ApplicationCapabilities {
   service: string;

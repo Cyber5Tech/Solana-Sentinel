@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from watchtower.addresses import normalize_solana_mint_address
 
+from .networks import HistoricalSolanaNetwork
+
 
 class DetectionRequest(BaseModel):
     mint_address: str = Field(min_length=32, max_length=44)
@@ -48,7 +50,7 @@ class DetectionAlert(BaseModel):
     evidence_source: str
     evidence_completeness: Literal["complete", "partial", "unavailable"]
     mint_address: str
-    network: Literal["devnet", "mainnet-beta", "testnet", "custom"]
+    network: HistoricalSolanaNetwork
     observed_at: datetime
     verdict: Literal["no_automatic_verdict"] = "no_automatic_verdict"
 
@@ -64,7 +66,7 @@ class DetectionEvidenceSnapshot(BaseModel):
 
 class DetectionResponse(BaseModel):
     mint_address: str
-    network: Literal["devnet", "mainnet-beta", "testnet", "custom"]
+    network: HistoricalSolanaNetwork
     rpc_host: str
     observed_at: datetime
     overall_status: Literal[

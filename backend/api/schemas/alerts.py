@@ -3,6 +3,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from .networks import HistoricalSolanaNetwork
+
 from .detection import (
     DetectionEvidenceSnapshot,
     DetectionResponse,
@@ -12,7 +14,7 @@ from .watchlists import AssociatedAlertSummary
 
 AlertStatus = Literal["NEW", "ACKNOWLEDGED", "INVESTIGATING", "RESOLVED"]
 AlertSeverity = Literal["critical", "high", "medium", "low", "info"]
-SolanaNetwork = Literal["devnet", "mainnet-beta", "testnet", "custom"]
+SolanaNetwork = HistoricalSolanaNetwork
 
 
 class AlertRecord(BaseModel):

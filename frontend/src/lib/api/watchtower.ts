@@ -5,7 +5,16 @@ import type {
 import { getProtectedBackendHeaders } from "./backend-auth";
 
 const SCAN_PATH = "/api/v1/watchtower/scan";
-const SCAN_TIMEOUT_MS = 15_000;
+// Backend token scans may make two sequential CoinGecko calls. The backend
+// caps each call at 30 seconds, so the proxy needs 60 seconds plus overhead.
+const MAX_BACKEND_COINGECKO_TIMEOUT_SECONDS = 30;
+const MAX_SEQUENTIAL_COINGECKO_CALLS = 2;
+const SCAN_TIMEOUT_OVERHEAD_MS = 5_000;
+const SCAN_TIMEOUT_MS =
+  MAX_BACKEND_COINGECKO_TIMEOUT_SECONDS *
+    MAX_SEQUENTIAL_COINGECKO_CALLS *
+    1_000 +
+  SCAN_TIMEOUT_OVERHEAD_MS;
 
 export type BackendWatchtowerErrorCode =
   | "configuration"

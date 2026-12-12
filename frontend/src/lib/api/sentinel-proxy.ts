@@ -19,9 +19,16 @@ export function sentinelProxyError(error: unknown) {
       [400, 404, 409, 422, 429, 500, 503, 504].includes(error.status)
         ? error.status
         : 502;
+    const headers = new Headers(NO_STORE_HEADERS);
+    if (error.retryAfter) {
+      headers.set("Retry-After", error.retryAfter);
+    }
     return NextResponse.json(
-      { error: error.message },
-      { status, headers: NO_STORE_HEADERS },
+      {
+        error: error.message,
+        ...(error.code ? { code: error.code } : {}),
+      },
+      { status, headers },
     );
   }
 

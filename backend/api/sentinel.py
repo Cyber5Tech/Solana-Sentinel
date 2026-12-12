@@ -2,6 +2,7 @@ import logging
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.responses import JSONResponse
 
 from api.schemas import (
     DueDiligenceListResponse,
@@ -54,6 +55,16 @@ def get_due_diligence_service(request: Request) -> DueDiligenceService:
     )
 
 
+def _sentinel_error_response(error: SentinelError) -> JSONResponse:
+    return JSONResponse(
+        status_code=error.status_code,
+        content={
+            "detail": error.message,
+            "code": error.code,
+        },
+    )
+
+
 @router.post(
     "/investigate",
     response_model=InvestigationReport,
@@ -89,10 +100,7 @@ async def investigate(
             "Sentinel investigation failed with %s",
             error.code,
         )
-        raise HTTPException(
-            status_code=error.status_code,
-            detail=error.message,
-        ) from error
+        return _sentinel_error_response(error)
 
 
 @router.post(
@@ -133,10 +141,7 @@ async def investigate_due_diligence(
             "Token due diligence failed with %s",
             error.code,
         )
-        raise HTTPException(
-            status_code=error.status_code,
-            detail=error.message,
-        ) from error
+        return _sentinel_error_response(error)
 
 
 @router.get(

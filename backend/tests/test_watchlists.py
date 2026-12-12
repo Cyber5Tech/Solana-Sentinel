@@ -170,9 +170,9 @@ class WatchlistTestCase(IsolatedAsyncioTestCase):
         )
         self.settings = Settings(
             _env_file=None,
-            solana_network="devnet",
+            solana_network="mainnet-beta",
             solana_rpc_url=(
-                "https://rpc-user:rpc-secret@solana-devnet.g.alchemy.com/"
+                "https://rpc-user:rpc-secret@solana-mainnet.g.alchemy.com/"
                 "v2/credential-path"
             ),
             solana_rpc_timeout_seconds=1,
@@ -209,7 +209,7 @@ class WatchlistTestCase(IsolatedAsyncioTestCase):
         *,
         address: str,
         target_type: str,
-        network: str = "devnet",
+        network: str = "mainnet-beta",
     ):
         return self.service(
             WatchlistScanner(self.settings)
@@ -274,17 +274,25 @@ class WatchlistCrudTests(WatchlistTestCase):
                 WatchlistTargetCreateRequest(
                     address="0" * 32,
                     target_type="wallet",
-                    network="devnet",
+                    network="mainnet-beta",
                 ),
             )
         with self.assertRaises(WatchlistValidationError):
             service.add_target(
                 watchlist_id,
-                WatchlistTargetCreateRequest(
+                WatchlistTargetCreateRequest.model_construct(
                     address=WALLET,
                     target_type="wallet",
-                    network="mainnet-beta",
+                    network="devnet",
+                    label=None,
+                    description=None,
                 ),
+            )
+        with self.assertRaises(ValidationError):
+            WatchlistTargetCreateRequest(
+                address=WALLET,
+                target_type="wallet",
+                network="devnet",
             )
 
     async def test_invalid_target_type_is_rejected_by_schema(self) -> None:
@@ -292,7 +300,7 @@ class WatchlistCrudTests(WatchlistTestCase):
             WatchlistTargetCreateRequest(
                 address=WALLET,
                 target_type="contract",
-                network="devnet",
+                network="mainnet-beta",
             )
 
     async def test_target_update_and_filtering(self) -> None:
@@ -486,7 +494,7 @@ class WatchlistScannerTests(WatchlistTestCase):
             first.snapshot.detection_evaluation_id,
             second.snapshot.detection_evaluation_id,
         )
-        self.assertEqual(first.snapshot.network, "devnet")
+        self.assertEqual(first.snapshot.network, "mainnet-beta")
         self.assertIn(
             "detection_evaluation_id",
             first.snapshot.evidence_provenance,
@@ -505,7 +513,7 @@ class WatchlistScannerTests(WatchlistTestCase):
             "NEW",
         )
         self.assertEqual(history.total, 2)
-        self.assertEqual(history.items[0].network, "devnet")
+        self.assertEqual(history.items[0].network, "mainnet-beta")
         self.assertNotEqual(
             history.items[0].detection_evaluation_id,
             history.items[1].detection_evaluation_id,
@@ -701,7 +709,7 @@ class WatchlistApiTests(WatchlistTestCase):
             json={
                 "address": WALLET,
                 "target_type": "wallet",
-                "network": "devnet",
+                "network": "mainnet-beta",
                 "label": "Wallet",
             },
         )
@@ -741,7 +749,7 @@ class WatchlistApiTests(WatchlistTestCase):
                     },
                     evidence_provenance={
                         "source": "test",
-                        "network": "devnet",
+                        "network": "mainnet-beta",
                     },
                     scan_status="complete",
                     evidence_completeness="complete",
@@ -754,7 +762,7 @@ class WatchlistApiTests(WatchlistTestCase):
             WatchlistTargetCreateRequest(
                 address=WALLET,
                 target_type="wallet",
-                network="devnet",
+                network="mainnet-beta",
             ),
         )
         self.application.dependency_overrides[get_watchlist_service] = (

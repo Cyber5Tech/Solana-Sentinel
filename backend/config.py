@@ -7,11 +7,7 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent
-SOLANA_OFFICIAL_HOSTS = {
-    "devnet": "api.devnet.solana.com",
-    "mainnet-beta": "api.mainnet-beta.solana.com",
-    "testnet": "api.testnet.solana.com",
-}
+FORBIDDEN_SOLANA_RPC_HOST_MARKERS = ("devnet", "testnet")
 
 
 class Settings(BaseSettings):
@@ -91,9 +87,7 @@ class Settings(BaseSettings):
     coingecko_api_key: str | None = None
     coingecko_api_base_url: str = "https://pro-api.coingecko.com/api/v3"
     coingecko_timeout_seconds: float = Field(default=10.0, gt=0, le=30)
-    solana_network: Literal["devnet", "mainnet-beta", "testnet", "custom"] = (
-        "mainnet-beta"
-    )
+    solana_network: Literal["mainnet-beta"] = "mainnet-beta"
     solana_rpc_url: str = "https://api.mainnet-beta.solana.com"
     solana_evidence_max_age_seconds: int = Field(
         default=300,
@@ -210,16 +204,18 @@ class Settings(BaseSettings):
     def validate_solana_network_matches_rpc(self) -> "Settings":
         parsed_url = urlsplit(self.solana_rpc_url)
         hostname = parsed_url.hostname
-
-        if (
-            self.solana_network != "custom"
-            and hostname in SOLANA_OFFICIAL_HOSTS.values()
-            and hostname != SOLANA_OFFICIAL_HOSTS[self.solana_network]
-        ):
-            expected_host = SOLANA_OFFICIAL_HOSTS[self.solana_network]
+        if parsed_url.scheme not in {"http", "https"} or hostname is None:
             raise ValueError(
-                f"SOLANA_NETWORK={self.solana_network} requires RPC host "
-                f"{expected_host}, not {hostname}."
+                "SOLANA_RPC_URL must be an absolute HTTP(S) Mainnet RPC URL."
+            )
+
+        normalized_hostname = (hostname or "").lower()
+        if any(
+            marker in normalized_hostname
+            for marker in FORBIDDEN_SOLANA_RPC_HOST_MARKERS
+        ):
+            raise ValueError(
+                "Solana Sentinel supports Mainnet Beta RPC endpoints only."
             )
 
         if (

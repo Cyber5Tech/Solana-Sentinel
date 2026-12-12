@@ -59,7 +59,7 @@ from storage.database import SCHEMA_VERSION
 from storage.due_diligence_repository import DueDiligenceRepository
 from storage.intelligence_repository import IntelligenceRepository
 from tests.test_alerts import request
-from watchtower.errors import SolanaRpcTimeoutError
+from watchtower.errors import CoinGeckoUpstreamError, SolanaRpcTimeoutError
 from watchtower.mint_inspector import SPL_TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID
 
 MINT = "4rXmMRPR8ywSENLydegCPGKVsBDj7ytETqVSweQats42"
@@ -450,6 +450,7 @@ class DueDiligenceTests(IsolatedAsyncioTestCase):
         mint=None,
         holders=None,
         market=None,
+        market_error=None,
         inspector_error=None,
     ) -> DueDiligenceService:
         return DueDiligenceService(
@@ -466,7 +467,8 @@ class DueDiligenceTests(IsolatedAsyncioTestCase):
                 result=holders or holder_evidence()
             ),
             market_scanner=StubMarketScanner(
-                result=market or market_evidence()
+                result=market or market_evidence(),
+                error=market_error,
             ),
         )
 
@@ -773,42 +775,29 @@ class DueDiligenceTests(IsolatedAsyncioTestCase):
     async def test_no_external_data_claim_is_allowed_when_accurate(
         self,
     ) -> None:
-        settings = Settings(
-            _env_file=None,
-            database_path=self.database_path,
-            solana_network="devnet",
-            solana_rpc_url="https://api.devnet.solana.com",
-            deepseek_api_key=None,
-        )
-        alert_repository = AlertRepository(self.database_path)
-        service = DueDiligenceService(
-            settings,
-            alert_repository,
-            IntelligenceRepository(alert_repository.database),
-            DueDiligenceRepository(alert_repository.database),
+        service = self.service(
             provider=StubProvider(
                 {
                     **valid_draft(),
                     "limitations": [
-                        "No external data was fetched for this Devnet run."
+                        "No external market data was returned for this run."
                     ],
                 }
             ),
-            mint_inspector=StubInspector(
-                result=mint_evidence(network="devnet")
-            ),
-            holder_analyzer=StubHolderAnalyzer(
-                result=holder_evidence(network="devnet")
-            ),
-            market_scanner=StubMarketScanner(result=market_evidence()),
+            mint=mint_evidence(network="mainnet-beta"),
+            holders=holder_evidence(network="mainnet-beta"),
+            market_error=CoinGeckoUpstreamError("CoinGecko unavailable."),
         )
 
         report = await service.investigate(
-            DueDiligenceRequest(mint_address=MINT, network="devnet")
+            DueDiligenceRequest(
+                mint_address=MINT,
+                network="mainnet-beta",
+            )
         )
 
-        self.assertEqual(report.network, "devnet")
-        self.assertEqual(service.market_scanner.calls, 0)
+        self.assertEqual(report.network, "mainnet-beta")
+        self.assertEqual(service.market_scanner.calls, 1)
         packet = json.loads(service.provider.evidence_json)
         self.assertIn(
             "No backend-collected external market observations are present",
@@ -841,59 +830,19 @@ class DueDiligenceTests(IsolatedAsyncioTestCase):
         self.assertEqual(before, after)
         self.assertEqual(self.report_repository.list().total, 1)
 
-    async def test_devnet_never_calls_coingecko(self) -> None:
-        settings = Settings(
-            _env_file=None,
-            database_path=self.database_path,
-            solana_network="devnet",
-            solana_rpc_url="https://api.devnet.solana.com",
-            deepseek_api_key=None,
-        )
-        alert_repository = AlertRepository(self.database_path)
-        service = DueDiligenceService(
-            settings,
-            alert_repository,
-            IntelligenceRepository(alert_repository.database),
-            DueDiligenceRepository(alert_repository.database),
-            provider=StubProvider(),
-            mint_inspector=StubInspector(result=mint_evidence(network="devnet")),
-            holder_analyzer=StubHolderAnalyzer(
-                result=holder_evidence(network="devnet")
-            ),
-            market_scanner=StubMarketScanner(result=market_evidence()),
-        )
-
-        report = await service.investigate(
+    async def test_unsupported_network_request_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
             DueDiligenceRequest(mint_address=MINT, network="devnet")
-        )
-
-        self.assertEqual(service.market_scanner.calls, 0)
-        coingecko = next(
-            source
-            for source in report.collection.sources
-            if source.source == "coingecko_onchain"
-        )
-        self.assertEqual(coingecko.status, "not_evaluated")
-        third_party = next(
-            source
-            for source in report.collection.sources
-            if source.source == "third_party_intelligence"
-        )
-        self.assertEqual(third_party.status, "not_evaluated")
-        self.assertTrue(
-            any(
-                "Mainnet Beta-only" in warning
-                for warning in report.collection.warnings
-            )
-        )
 
     async def test_network_mismatch_is_rejected_before_collection(self) -> None:
         service = self.service()
+        request = DueDiligenceRequest.model_construct(
+            mint_address=MINT,
+            network="devnet",
+        )
 
         with self.assertRaises(DueDiligenceNetworkMismatchError):
-            await service.investigate(
-                DueDiligenceRequest(mint_address=MINT, network="devnet")
-            )
+            await service.investigate(request)
 
         self.assertEqual(service.mint_inspector.calls, 0)
         self.assertEqual(service.market_scanner.calls, 0)

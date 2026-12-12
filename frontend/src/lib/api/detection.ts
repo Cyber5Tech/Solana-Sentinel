@@ -6,7 +6,11 @@ const DETECT_PATH = "/api/v1/watchtower/detect";
 const DETECT_TIMEOUT_MS = 120_000;
 
 export class BackendDetectionError extends Error {
-  constructor(message: string, readonly status?: number) {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly retryAfter?: string | null,
+  ) {
     super(message);
     this.name = "BackendDetectionError";
   }
@@ -65,6 +69,7 @@ export async function runBackendDetection(
       throw new BackendDetectionError(
         errorPayload.error ?? errorPayload.detail ?? "Detection failed.",
         response.status,
+        response.headers.get("retry-after"),
       );
     }
     if (!isDetectionResponse(payload)) {

@@ -9,7 +9,13 @@ import {
   RefreshIcon,
   ShieldAlertIcon,
 } from "@/components/dashboard/icons";
-import { EmptyState, Panel } from "@/components/dashboard/panel";
+import {
+  EmptyState,
+  EvidenceNotice,
+  MetricCard,
+  MetricGrid,
+  Panel,
+} from "@/components/dashboard/panel";
 import type {
   AlertDetailResponse,
   AlertListResponse,
@@ -25,6 +31,8 @@ import type {
   InvestigationReport,
   InvestigationSourceType,
 } from "@/lib/api/sentinel-types";
+import { describeApiFailure } from "@/lib/demo-contract.mjs";
+import { solanaNetworkLabel } from "@/lib/solana-networks";
 
 const confidenceStyles: Record<ConfidenceLevel, string> = {
   low: "border-amber-400/20 bg-amber-400/[0.05] text-amber-200",
@@ -39,7 +47,12 @@ async function parseResponse<T>(response: Response): Promise<T> {
   };
   if (!response.ok) {
     throw new Error(
-      payload.error ?? payload.detail ?? "Sentinel request failed.",
+      describeApiFailure({
+        status: response.status,
+        detail: payload.error ?? payload.detail,
+        retryAfter: response.headers.get("retry-after"),
+        fallback: "Sentinel request failed.",
+      }),
     );
   }
   return payload;
@@ -126,7 +139,7 @@ function InvestigationReportView({
               {report.investigation_summary}
             </h3>
             <p className="mt-2 break-all font-mono text-[10px] text-slate-600">
-              {report.mint_address} · {report.network}
+              {report.mint_address} - {solanaNetworkLabel(report.network)}
             </p>
           </div>
           <dl className="grid shrink-0 grid-cols-2 gap-x-5 gap-y-2 text-[9px]">
@@ -421,6 +434,13 @@ export function SentinelInvestigation({
 
   async function investigate() {
     if (!sourceId) return;
+    if (
+      !window.confirm(
+        "Run Sentinel analysis? This sends the selected bounded evidence packet to the configured AI provider and may consume AI credits.",
+      )
+    ) {
+      return;
+    }
     setInvestigationError(null);
     setIsInvestigating(true);
     try {
@@ -473,10 +493,85 @@ export function SentinelInvestigation({
     }
   }
 
+  useEffect(() => {
+    const requestedReportId = new URLSearchParams(window.location.search).get(
+      "investigation_id",
+    );
+    if (!requestedReportId) return;
+    const reportId = requestedReportId;
+
+    let cancelled = false;
+    async function openLinkedReport() {
+      setInvestigationError(null);
+      setReport(null);
+      setIsInvestigating(true);
+      try {
+        const response = await fetch(
+          `/api/backend/sentinel/investigations/${encodeURIComponent(reportId)}`,
+          { cache: "no-store" },
+        );
+        const payload = await parseResponse<InvestigationReport>(response);
+        if (!cancelled) setReport(payload);
+      } catch (error) {
+        if (!cancelled) {
+          setInvestigationError(
+            error instanceof Error
+              ? error.message
+              : "Investigation report could not be loaded.",
+          );
+        }
+      } finally {
+        if (!cancelled) setIsInvestigating(false);
+      }
+    }
+
+    void openLinkedReport();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const activeSources = sourceType === "alert" ? alerts : evaluations;
+  const selectedAlert = alerts.find((item) => item.id === sourceId);
+  const selectedEvaluation = evaluations.find(
+    (item) => item.evaluation_id === sourceId,
+  );
+  const selectedMint =
+    report?.mint_address ??
+    selectedAlert?.mint_address ??
+    selectedEvaluation?.mint_address ??
+    null;
 
   return (
-    <Panel
+    <div className="space-y-6">
+      <MetricGrid label="Investigation source">
+        <MetricCard
+          label="Source"
+          value={sourceType === "alert" ? "Alert" : "Evaluation"}
+          detail={sourceId ? sourceId.slice(0, 8) : "Not selected"}
+        />
+        <MetricCard
+          label="Mint"
+          value={
+            selectedMint
+              ? `${selectedMint.slice(0, 6)}…${selectedMint.slice(-4)}`
+              : "—"
+          }
+          detail="Mainnet Beta"
+        />
+        <MetricCard
+          label="Evidence"
+          value={report ? report.referenced_evidence_ids.length : "—"}
+          detail={report ? "Citation-bound" : "Not collected"}
+        />
+        <MetricCard
+          label="AI credits"
+          value={report ? "Used" : "0 used"}
+          detail="Explicit launch only"
+        />
+      </MetricGrid>
+
+      <Panel
       id={id}
       title={title}
       description={description}
@@ -668,6 +763,12 @@ export function SentinelInvestigation({
           />
         )}
       </div>
-    </Panel>
+      </Panel>
+
+      <EvidenceNotice title="Assistance only">
+        Verified observations remain separate from AI-generated analysis. No
+        report creates an automatic token verdict.
+      </EvidenceNotice>
+    </div>
   );
 }

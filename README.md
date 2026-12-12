@@ -74,52 +74,25 @@ ignored. The tracked `.env.example` files contain safe local defaults and blank
 credential fields; copy them to `backend/.env` and `frontend/.env.local` for
 local development.
 
-## Solana Environments
+## Solana Network
 
-Mainnet Beta is Solana Sentinel's primary deployment environment. Devnet remains
-the secondary environment for controlled development, demonstrations and
-testing. Testnet and custom RPC configurations remain supported for advanced
-diagnostics, but they are not primary operating modes.
-
-| Environment | Role | RPC network value | Market evidence |
-| --- | --- | --- | --- |
-| Solana Mainnet Beta | Primary environment | `mainnet-beta` | CoinGecko Onchain is supported for matching Mainnet investigations |
-| Solana Devnet | Development/testing environment | `devnet` | CoinGecko market evidence is unavailable and is not substituted |
-| Solana Testnet | Protocol testing environment | `testnet` | CoinGecko market evidence is unavailable |
-| Custom RPC | Custom diagnostics environment | `custom` | Market support is not inferred from the RPC host |
-
-Backend configuration must always set the cluster label and matching RPC endpoint
-together:
+Solana Mainnet Beta is the only supported runtime network. The backend rejects
+unsupported `SOLANA_NETWORK` overrides and RPC hosts that identify themselves as
+Devnet or Testnet. The frontend does not provide a network selector and reports
+the configured capability as Mainnet Beta after a successful backend check.
 
 ```dotenv
-# Mainnet Beta, primary
 SOLANA_NETWORK=mainnet-beta
 SOLANA_RPC_URL=https://solana-mainnet.g.alchemy.com/v2/YOUR_ALCHEMY_API_KEY
-
-# Devnet, controlled development/testing
-# SOLANA_NETWORK=devnet
-# SOLANA_RPC_URL=https://solana-devnet.g.alchemy.com/v2/YOUR_ALCHEMY_API_KEY
 ```
 
-Use a dedicated server-side credential. Network validation rejects an official
-Solana RPC host that does not match `SOLANA_NETWORK`; the capability endpoint
-reports only the configured network and sanitized hostname.
+Use a dedicated server-side credential. The capability endpoint reports only the
+configured network and sanitized hostname, never credentials or query values.
 
-To switch networks safely:
-
-1. Keep automated monitoring disabled until the target inventory is reviewed.
-2. Confirm every watchlist target's stored network.
-3. Change `SOLANA_NETWORK` and `SOLANA_RPC_URL` together in `backend/.env`.
-4. Restart the backend and verify `/api/v1/system/capabilities`.
-5. Leave targets from the previous network associated with that network; they
-   will show `network_mismatch` and will not be scanned against the new cluster.
-6. Re-enable monitoring only after deliberately reviewing the matching targets
-   and polling interval.
-
-Stored alerts, evaluations, snapshots, investigations and watch targets retain
-their original network. A network switch never relabels historical evidence.
-Mainnet and Devnet observations must not be merged. CoinGecko Onchain is queried
-only for Mainnet Beta and is never mapped onto Devnet or another cluster.
+Existing alerts, evaluations, snapshots, investigations, reports and watchlist
+targets retain their original network metadata and remain readable. Historical
+records from an unsupported network are labelled as historical and are not
+scanned, rewritten or treated as Mainnet evidence. No fallback RPC is selected.
 
 ## Prerequisites
 
@@ -184,7 +157,7 @@ Uvicorn/Gunicorn workers or backend replicas under this architecture.
 | `GET` | `/api/v1/system/capabilities` | Read sanitized runtime configuration and capability status |
 | `GET` | `/api/v1/threat-intelligence/history` | List historical third-party intelligence observations |
 | `GET` | `/api/v1/threat-intelligence/history/{lookup_id}` | Retrieve one historical observation and its provenance |
-| `GET` | `/api/v1/demo/summary` | Read actual records available for the guided Devnet demo |
+| `GET` | `/api/v1/demo/summary` | Read actual records available for the guided Mainnet Beta demo |
 | `POST` | `/api/v1/sentinel/due-diligence` | Collect, validate and persist one token due-diligence report |
 | `GET` | `/api/v1/sentinel/due-diligence` | List immutable token due-diligence reports |
 | `GET` | `/api/v1/sentinel/due-diligence/{report_id}` | Retrieve one immutable token due-diligence report |
@@ -459,7 +432,7 @@ Copy the relevant example file locally and provide credentials only in the ignor
 | `AI_TIMEOUT_SECONDS` | Backend only | Bounded DeepSeek request timeout |
 | `AI_MAX_OUTPUT_TOKENS` | Backend only | Maximum generated report size |
 | `DUE_DILIGENCE_TIMEOUT_SECONDS` | Backend only | Overall token due-diligence workflow deadline |
-| `SOLANA_NETWORK` | Backend | Cluster label; defaults to the primary `mainnet-beta` environment |
+| `SOLANA_NETWORK` | Backend | Only supported value: `mainnet-beta`; unsupported overrides fail startup |
 | `SOLANA_RPC_URL` | Backend | Matching Solana RPC endpoint; the safe example uses a Mainnet Alchemy placeholder |
 | `SOLANA_EVIDENCE_MAX_AGE_SECONDS` | Backend only | Maximum age for mint and holder evidence used by deterministic detection |
 | `SOLANA_RPC_TIMEOUT_SECONDS` | Backend only | Solana JSON-RPC request timeout |
@@ -565,7 +538,7 @@ Watchtower now combines CoinGecko Onchain market observations with read-only Sol
 
 Holder concentration is not a complete holder census or an exact ranking of all unique owners. Comprehensive analysis requires a provider or indexer capable of complete token-account enumeration.
 
-The detection engine uses versioned deterministic rules for authorities, concentration, liquidity, trading context, and Token-2022 extension review. It emits observed facts and contextual indicators only. Missing, stale, partial, or network-mismatched evidence produces an explicit non-result rather than an automatic safe or malicious verdict. CoinGecko market rules run only when the configured RPC network is Mainnet Beta; unsupported networks report market evidence as unavailable.
+The detection engine uses versioned deterministic rules for authorities, concentration, liquidity, trading context, and Token-2022 extension review. It emits observed facts and contextual indicators only. Missing, stale, partial, or network-mismatched evidence produces an explicit non-result rather than an automatic safe or malicious verdict. Active runtime evidence is Mainnet Beta only; historical non-Mainnet contexts remain readable but cannot satisfy Mainnet market-rule evidence.
 
 Detection rule behavior is explicit:
 
@@ -638,9 +611,9 @@ Mint scan details present normalized authority, supply, token program, extension
 
 Watchlist and target deletion are soft deletes. Historical snapshots and events remain in SQLite and can still be retrieved by target ID. No transaction signing is implemented.
 
-Phase 3 adds an in-process FastAPI lifespan scheduler. Automated monitoring defaults to disabled and can be enabled from the Watchlists workspace. The default is deliberate for both Mainnet Beta and Devnet so a new installation cannot begin live blockchain scans without operator review. Public deployments should leave it disabled unless a separate review explicitly approves the target inventory and polling policy. The persisted interval controls when due active targets are scanned. Manual and scheduled scans share a per-target lock, scheduling uses bounded concurrency, and failed attempts are recorded as incomplete snapshots rather than clear evidence.
+Phase 3 adds an in-process FastAPI lifespan scheduler. Automated monitoring defaults to disabled and can be enabled from the Watchlists workspace. The default is deliberate so a new installation cannot begin live blockchain scans without operator review. Public deployments should leave it disabled unless a separate review explicitly approves the target inventory and polling policy. The persisted interval controls when due active Mainnet Beta targets are scanned. Manual and scheduled scans share a per-target lock, scheduling uses bounded concurrency, and failed attempts are recorded as incomplete snapshots rather than clear evidence.
 
-Mainnet monitoring requires deliberate activation after confirming that active targets are associated with `mainnet-beta`. Targets stored for Devnet remain Devnet targets and are reported as `network_mismatch` while the backend is configured for Mainnet Beta; they are not rewritten or silently substituted.
+New watchlist targets are Mainnet Beta only. Historical targets stored with an unsupported network remain readable and are reported as `network_mismatch`; they are not scanned, rewritten or silently substituted.
 
 The scheduler is intended for one backend process. Multiple Uvicorn/Gunicorn workers are not coordinated by the in-memory lock registry, so production horizontal scaling requires a separate leased-job store.
 
@@ -650,13 +623,13 @@ Phase 5 introduced provider-neutral external intelligence contracts, schema-vers
 
 Active token-security provider integrations have been removed. The Threat Intelligence workspace is now a protected, read-only browser for historical observations. It supports subject, address and status filters and renders stored provider attribution and provenance without exposing any provider credential, health control or live lookup form.
 
-Phase 6 adds `/demo`, a responsive seven-step hackathon walkthrough built around the real Devnet mint `4rXmMRPR8ywSENLydegCPGKVsBDj7ytETqVSweQats42`. Demo Mode is a Devnet secondary-environment workflow and should be used after deliberately switching the backend to Devnet. It must not be presented as a Mainnet live scan. A public Mainnet deployment should focus the walkthrough on the explicitly launched Token Due Diligence workflow, or use a separate Devnet deployment for the Devnet demo. Demo Mode reads existing SQLite records first, supports explicit mint inspection and Watchtower detection actions, displays real persistent alert and Sentinel investigation references, and links to historical intelligence records without issuing a provider request. The demo aggregation endpoint is read-only and never seeds alerts, investigations or external findings.
+Phase 6 adds `/demo`, a responsive seven-step hackathon walkthrough built around Mainnet Beta USDC mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`. USDC is used as a standard SPL Token rather than the native mint so supply and holder semantics remain conventional. Demo Mode reads existing SQLite records first, then exposes three provider-backed actions: read-only mint inspection, partial holder analysis and Watchtower detection. Watchtower detection also retrieves CoinGecko Onchain market context internally, so the walkthrough does not perform a redundant separate market scan and remains within the three-provider-request public-demo budget. A shared action lock prevents overlapping provider requests. Each action reports application-level and provider-level rate limits separately. The walkthrough displays persistent alert and Sentinel investigation references and links to historical intelligence records without issuing a token-security provider lookup. The demo aggregation endpoint never seeds alerts, investigations or external findings.
 
 ## Token Due Diligence Agent
 
 Phase 7 adds the Token Due Diligence Agent as a distinct AI Agents-track feature prepared for the Superteam x CoinGecko December 2026 hackathon cycle. The repository history does not record per-feature build dates, so this README does not claim a specific completion day within the December 1-15 window.
 
-The agent is intentionally token-first rather than a separate investigation product. A user supplies a Solana mint and the selected network; the backend validates that network against its configured Solana RPC cluster and then orchestrates existing services:
+The agent is intentionally token-first rather than a separate investigation product. A user supplies a Solana mint; the frontend and backend require Mainnet Beta, validate that value against the configured Solana RPC cluster and then orchestrate existing services:
 
 - CoinGecko Onchain token, price, valuation, supply, liquidity, 24-hour volume, top-pool, price-change and transaction observations on Mainnet Beta.
 - Direct Solana JSON-RPC mint inspection and the existing partial largest-account holder analysis.
@@ -666,7 +639,7 @@ The agent is intentionally token-first rather than a separate investigation prod
 
 CoinGecko is central to the analysis: the AI receives market and pool observations as first-class, source-attributed evidence alongside authority, extension, holder, detection and alert evidence. The agent must relate market/liquidity context to token security observations without treating market activity as proof of safety or malicious intent.
 
-Network isolation is explicit. If the configured RPC network is Devnet, Testnet or custom, the workflow does not contact CoinGecko Onchain and records market data as not evaluated because the provider is Mainnet Beta-only. Devnet evidence cannot support Mainnet conclusions, and no fallback network is substituted.
+Network isolation is explicit. Active due-diligence requests accept only `mainnet-beta`; unsupported overrides are rejected before evidence collection. Historical non-Mainnet reports remain readable with their original metadata but cannot support Mainnet conclusions, and no fallback network is substituted.
 
 Every normalized evidence item has a stable evidence ID, source, retrieval time, network and available RPC host/slot or pool context. The backend bounds the evidence packet, asks the existing DeepSeek provider for a closed JSON structure, validates unknown citations and rejects categorical safe/malicious declarations. Reports are persisted in the version-7 `token_due_diligence_reports` table as immutable historical records with the exact bounded evidence packet. Opening the Sentinel page consumes no AI credits; investigation starts only after the explicit button action.
 

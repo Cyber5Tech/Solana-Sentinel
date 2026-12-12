@@ -13,9 +13,15 @@ const NO_STORE_HEADERS = {
 };
 const BASE58_MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
-function errorResponse(status: number, message: string) {
+function errorResponse(
+  status: number,
+  message: string,
+  retryAfter?: string | null,
+) {
   const body: ApiErrorResponse = { error: message };
-  return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
+  const headers = new Headers(NO_STORE_HEADERS);
+  if (retryAfter) headers.set("Retry-After", retryAfter);
+  return NextResponse.json(body, { status, headers });
 }
 
 export async function POST(request: Request) {
@@ -57,6 +63,10 @@ export async function POST(request: Request) {
         code: error.code,
         status: error.status,
       });
+
+      if (error.status === 429) {
+        return errorResponse(429, error.message, error.retryAfter);
+      }
 
       if (error.status && [404, 422, 503, 504].includes(error.status)) {
         return errorResponse(error.status, error.message);

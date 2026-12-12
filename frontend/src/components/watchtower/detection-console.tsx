@@ -2,162 +2,56 @@
 
 import { useState, type FormEvent } from "react";
 
-import { IntelligenceIcon, InvestigationIcon, ShieldAlertIcon } from "@/components/dashboard/icons";
-import { EmptyState, Panel } from "@/components/dashboard/panel";
+import {
+  ContextPanel,
+  EvidenceNotice,
+  MetricCard,
+  MetricGrid,
+  SectionHeading,
+} from "@/components/dashboard/panel";
 import type { DetectionResponse, RuleStatus } from "@/lib/api/detection-types";
 import type { ApiErrorResponse } from "@/lib/api/watchtower-types";
+import { describeApiFailure } from "@/lib/demo-contract.mjs";
 import { solanaNetworkLabel } from "@/lib/solana-networks";
+import { useSentinelMint } from "@/lib/use-sentinel-mint";
 
 const BASE58_MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
-const severityStyles = {
-  critical: "border-rose-400/25 bg-rose-400/[0.07] text-rose-200",
-  high: "border-orange-400/25 bg-orange-400/[0.06] text-orange-200",
-  medium: "border-amber-400/20 bg-amber-400/[0.05] text-amber-200",
-  low: "border-cyan-400/15 bg-cyan-400/[0.04] text-cyan-200",
-  info: "border-slate-500/15 bg-slate-500/[0.04] text-slate-300",
-} as const;
-
-const statusStyles: Record<RuleStatus, string> = {
-  alert: "text-rose-300",
-  clear: "text-emerald-300",
-  insufficient_data: "text-amber-300",
-  not_evaluated: "text-slate-400",
-  stale: "text-violet-300",
+const statusTone: Record<RuleStatus, string> = {
+  alert: "text-[var(--sentinel-danger)]",
+  clear: "text-[var(--sentinel-success)]",
+  insufficient_data: "text-[var(--sentinel-warning)]",
+  not_evaluated: "text-[var(--sentinel-text-secondary)]",
+  stale: "text-[var(--sentinel-warning)]",
 };
 
-function DetectionResult({ result }: { result: DetectionResponse }) {
-  return (
-    <div className="border-t border-white/[0.07] p-4 sm:p-5">
-      <div className="flex flex-col gap-3 rounded-xl border border-white/[0.07] bg-[#080d16]/70 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-600">
-            Evaluation result
-          </p>
-          <p className="mt-1 text-sm font-semibold text-slate-200">
-            {result.overall_status === "alerts_present"
-              ? `${result.alerts.length} deterministic alert${result.alerts.length === 1 ? "" : "s"}`
-              : result.overall_status === "no_alerts"
-                ? "No rule alerts"
-                : "Insufficient evidence"}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2 text-[9px] uppercase tracking-wider text-slate-500">
-          <span className="rounded-full border border-white/[0.07] px-2 py-1">
-            {solanaNetworkLabel(result.network)}
-          </span>
-          <span className="rounded-full border border-white/[0.07] px-2 py-1">
-            Holder data: {result.evidence.holder_coverage}
-          </span>
-          <span className="rounded-full border border-white/[0.07] px-2 py-1">
-            Market match: {result.evidence.market_network_matches ? "yes" : "no"}
-          </span>
-        </div>
-      </div>
+function formatTimestamp(value: string): string {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? value
+    : new Intl.DateTimeFormat("en-US", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(parsed);
+}
 
-      {result.alerts.length > 0 ? (
-        <div className="mt-4 grid gap-3">
-          {result.alerts.map((alert) => (
-            <article
-              key={alert.alert_id}
-              className={`rounded-xl border p-4 ${severityStyles[alert.severity]}`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-mono text-[9px] uppercase tracking-wider opacity-70">
-                    {alert.rule_id} · v{alert.rule_version}
-                  </p>
-                  <h4 className="mt-1 text-sm font-semibold">{alert.title}</h4>
-                </div>
-                <span className="rounded-full border border-current/20 px-2 py-1 text-[9px] font-semibold uppercase tracking-wider">
-                  {alert.severity}
-                </span>
-              </div>
-              <p className="mt-2 text-xs leading-5 text-slate-400">{alert.description}</p>
-              <dl className="mt-3 grid gap-1 text-[10px] sm:grid-cols-2">
-                {Object.entries(alert.observed_facts).map(([key, value]) => (
-                  <div key={key} className="rounded border border-white/[0.06] bg-black/10 p-2">
-                    <dt className="text-slate-600">{key}</dt>
-                    <dd className="mt-1 break-all font-mono text-slate-400">
-                      {typeof value === "string" ? value : JSON.stringify(value)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <span className="rounded-full border border-white/[0.08] px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
-                  {alert.evidence_completeness}
-                </span>
-                <span className="rounded-full border border-white/[0.08] px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
-                  No automatic verdict
-                </span>
-              </div>
-              {alert.contextual_indicators.length > 0 ? (
-                <ul className="mt-3 list-disc space-y-1 pl-4 text-[10px] leading-5 text-slate-500">
-                  {alert.contextual_indicators.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-              ) : null}
-            </article>
-          ))}
-        </div>
-      ) : (
-        <div className="mt-4 rounded-xl border border-white/[0.06] p-4 text-xs text-slate-500">
-          No deterministic alert was produced. Review rule outcomes and coverage below.
-        </div>
-      )}
+function resultLabel(status: DetectionResponse["overall_status"]): string {
+  if (status === "alerts_present") return "Alerts present";
+  if (status === "no_alerts") return "No rule alerts";
+  return "Insufficient evidence";
+}
 
-      <section className="mt-4 overflow-x-auto rounded-xl border border-white/[0.07]">
-        <table className="w-full min-w-[650px] text-left text-[10px]">
-          <caption className="sr-only">Deterministic rule outcomes</caption>
-          <thead className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] uppercase tracking-wider text-slate-600">
-            <tr>
-              <th scope="col" className="px-3 py-3">Rule</th>
-              <th scope="col" className="px-3 py-3">Outcome</th>
-              <th scope="col" className="px-3 py-3">Evidence</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-white/[0.05]">
-            {result.rule_results.map((rule) => (
-              <tr key={rule.rule_id}>
-                <td className="px-3 py-3">
-                  <p className="font-mono text-slate-400">{rule.rule_id}</p>
-                  <p className="mt-1 text-slate-500">{rule.summary}</p>
-                  {rule.rule_id === "TRADING_ANOMALY" ? (
-                    <p className="mt-1 text-[9px] leading-4 text-slate-600">
-                      Uses historical deviation and volume-to-liquidity
-                      turnover; absolute volume alone is context only.
-                    </p>
-                  ) : null}
-                </td>
-                <td className={`px-3 py-3 font-semibold uppercase ${statusStyles[rule.status]}`}>
-                  {rule.status.replaceAll("_", " ")}
-                </td>
-                <td className="px-3 py-3 text-slate-500">{rule.evidence_completeness}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      {result.evidence.data_warnings.length > 0 ? (
-        <div className="mt-4 rounded-xl border border-amber-400/10 bg-amber-400/[0.025] p-4">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">Evidence warnings</p>
-          <ul className="mt-2 space-y-1 text-[10px] leading-5 text-slate-500">
-            {result.evidence.data_warnings.map((warning) => <li key={warning}>{warning}</li>)}
-          </ul>
-        </div>
-      ) : null}
-
-      <footer className="mt-4 flex flex-col gap-1 border-t border-white/[0.06] pt-3 text-[9px] uppercase tracking-wider text-slate-600 sm:flex-row sm:justify-between">
-        <span>{solanaNetworkLabel(result.network)} · {result.rpc_host}</span>
-        <span>Observed {new Date(result.observed_at).toLocaleString()}</span>
-      </footer>
-    </div>
-  );
+function coverageLabel(result: DetectionResponse): string {
+  const available = [
+    result.evidence.mint_available,
+    result.evidence.holder_analysis_available,
+    result.evidence.market_data_available,
+  ].filter(Boolean).length;
+  return `${available}/3 sources`;
 }
 
 export function DetectionConsole() {
-  const [mintAddress, setMintAddress] = useState("");
+  const [mintAddress, setMintAddress] = useSentinelMint();
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [result, setResult] = useState<DetectionResponse | null>(null);
@@ -182,92 +76,235 @@ export function DetectionConsole() {
     try {
       const response = await fetch("/api/backend/watchtower/detect", {
         method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ mintAddress: address }),
         cache: "no-store",
       });
-      const payload = (await response.json()) as DetectionResponse | ApiErrorResponse;
+      const payload = (await response.json()) as
+        | DetectionResponse
+        | ApiErrorResponse;
       if (!response.ok) {
         const errorPayload = payload as ApiErrorResponse;
-        throw new Error(errorPayload.error ?? errorPayload.detail ?? "Detection failed.");
+        throw new Error(
+          describeApiFailure({
+            status: response.status,
+            detail: errorPayload.error ?? errorPayload.detail,
+            retryAfter: response.headers.get("retry-after"),
+            fallback: "Detection failed.",
+          }),
+        );
       }
       setResult(payload as DetectionResponse);
     } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Detection failed.");
+      setRequestError(
+        error instanceof Error ? error.message : "Detection failed.",
+      );
     } finally {
       setIsLoading(false);
     }
   }
 
   return (
-    <Panel
-      id="detection-engine"
-      title="Detection engine"
-      description="Deterministic rules over current Watchtower evidence, with no automatic safe or malicious verdict."
-      badge={
-        <span className="rounded-full border border-cyan-400/15 bg-cyan-400/[0.05] px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-cyan-300">
-          Rules v1
-        </span>
-      }
-      action={<span className="text-[9px] uppercase tracking-wider text-slate-600">Evidence-bound</span>}
-    >
-      <form className="border-b border-white/[0.07] px-4 py-4 sm:px-5" onSubmit={handleSubmit}>
-        <label htmlFor="detection-mint-address" className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-          Solana token mint
-        </label>
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <input
-            id="detection-mint-address"
-            type="text"
-            value={mintAddress}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Enter a base58 mint address"
-            aria-invalid={fieldError ? true : undefined}
-            aria-describedby={fieldError ? "detection-mint-error" : "detection-mint-help"}
-            className="min-w-0 flex-1 rounded-lg border border-white/[0.09] bg-[#060a11] px-3.5 py-2.5 font-mono text-xs text-slate-200 placeholder:text-slate-700 focus:border-cyan-400/40 focus:outline-none"
-            onChange={(event) => {
-              setMintAddress(event.target.value);
-              if (fieldError) setFieldError(null);
-            }}
-          />
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-200 disabled:cursor-wait disabled:opacity-60"
-          >
-            <InvestigationIcon className="h-4 w-4" />
-            {isLoading ? "Evaluating…" : "Run detection"}
-          </button>
-        </div>
-        <p id="detection-mint-help" className="mt-2 text-[10px] leading-4 text-slate-600">
-          Rules evaluate only available evidence. Missing, stale or partial data produces an explicit non-result.
-        </p>
-        {fieldError ? <p id="detection-mint-error" role="alert" className="mt-2 text-[10px] text-rose-300">{fieldError}</p> : null}
-      </form>
+    <div className="space-y-6">
+      <MetricGrid label="Analysis workflow">
+        <MetricCard
+          label="Network"
+          value={result ? solanaNetworkLabel(result.network) : "Mainnet Beta"}
+          detail="Active runtime"
+        />
+        <MetricCard
+          label="Evaluation"
+          value={result ? resultLabel(result.overall_status) : "Not run"}
+          detail={result ? result.rpc_host : "Awaiting a mint"}
+        />
+        <MetricCard
+          label="Alerts"
+          value={result ? result.alerts.length : "—"}
+          detail={result ? `${result.deduplicated_alert_count} deduplicated` : "No automatic verdict"}
+        />
+        <MetricCard
+          label="Evidence"
+          value={result ? coverageLabel(result) : "—"}
+          detail={result ? `Holder coverage ${result.evidence.holder_coverage}` : "Rules require evidence"}
+        />
+      </MetricGrid>
 
-      <div aria-live="polite" aria-busy={isLoading}>
-        {isLoading ? (
-          <div className="flex min-h-48 items-center justify-center gap-3 px-6 py-10 text-xs font-medium text-cyan-300">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-cyan-300/20 border-t-cyan-300" />
-            Evaluating deterministic rules
+      <section className="space-y-3">
+        <SectionHeading
+          title="Mint target"
+          description="Run deterministic rules over mint, holder and market evidence."
+        />
+        <form onSubmit={handleSubmit} className="space-y-2">
+          <label
+            htmlFor="detection-mint-address"
+            className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--sentinel-text-muted)]"
+          >
+            Solana mint address
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              id="detection-mint-address"
+              type="text"
+              value={mintAddress}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Enter a Mainnet Beta mint address"
+              aria-invalid={fieldError ? true : undefined}
+              aria-describedby={fieldError ? "detection-mint-error" : undefined}
+              className="ops-input min-w-0 flex-1 font-mono"
+              onChange={(event) => {
+                setMintAddress(event.target.value);
+                if (fieldError) setFieldError(null);
+              }}
+            />
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="ops-button ops-button-primary shrink-0"
+            >
+              {isLoading ? "Running detection…" : "Run detection"}
+            </button>
           </div>
-        ) : requestError ? (
-          <div role="alert" className="flex min-h-48 flex-col items-center justify-center px-6 py-10 text-center">
-            <ShieldAlertIcon className="h-5 w-5 text-rose-300" />
-            <p className="mt-4 text-sm font-medium text-rose-200">Detection failed</p>
-            <p className="mt-1.5 max-w-md text-xs leading-5 text-slate-500">{requestError}</p>
+          {fieldError ? (
+            <p id="detection-mint-error" role="alert" className="text-[10px] text-[var(--sentinel-danger)]">
+              {fieldError}
+            </p>
+          ) : null}
+        </form>
+      </section>
+
+      {requestError ? (
+        <div role="alert" className="ops-notice border-[var(--sentinel-danger)] bg-[var(--sentinel-danger-bg)]">
+          <div>
+            <p className="font-medium text-[var(--sentinel-text)]">
+              Detection failed
+            </p>
+            <p className="mt-1">{requestError}</p>
           </div>
-        ) : result ? (
-          <DetectionResult result={result} />
-        ) : (
-          <EmptyState
-            icon={<IntelligenceIcon className="h-5 w-5" />}
-            title="No detection evaluation run"
-            description="Run deterministic rules against current mint, holder and market evidence."
+        </div>
+      ) : null}
+
+      <section className="space-y-3">
+        <SectionHeading
+          title="Latest detection"
+          description="Rule outcomes remain separate from third-party context."
+        />
+        <div className="ops-evidence-layout">
+          <div className="ops-data-surface overflow-x-auto">
+            <table className="ops-table min-w-[700px]">
+              <caption className="sr-only">Deterministic rule outcomes</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Outcome</th>
+                  <th scope="col">Rule</th>
+                  <th scope="col">Evidence</th>
+                  <th scope="col" className="text-right">Observed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={4} className="py-10 text-center text-xs text-[var(--sentinel-accent)]">
+                      Evaluating deterministic rules…
+                    </td>
+                  </tr>
+                ) : result?.rule_results.length ? (
+                  result.rule_results.map((rule) => (
+                    <tr key={rule.rule_id}>
+                      <td className={`whitespace-nowrap text-[11px] font-semibold uppercase ${statusTone[rule.status]}`}>
+                        {rule.status.replaceAll("_", " ")}
+                      </td>
+                      <td>
+                        <p className="font-medium text-[var(--sentinel-text)]">
+                          {rule.title}
+                        </p>
+                        <p className="mt-1 text-[11px] text-[var(--sentinel-text-muted)]">
+                          {rule.summary}
+                        </p>
+                      </td>
+                      <td className="text-[11px] text-[var(--sentinel-text-secondary)]">
+                        {rule.evidence_completeness}
+                      </td>
+                      <td className="whitespace-nowrap text-right font-mono text-[11px]">
+                        {formatTimestamp(result.observed_at)}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={4} className="py-10 text-center text-xs text-[var(--sentinel-text-muted)]">
+                      No detection evaluation has been run.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <ContextPanel>
+            <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--sentinel-text-muted)]">
+              Context
+            </p>
+            <dl className="mt-4 space-y-4">
+              <div>
+                <dt className="text-xs text-[var(--sentinel-text-secondary)]">Workflow</dt>
+                <dd className="mt-1 text-[13px]">Inspect → holders → market → detect</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--sentinel-text-secondary)]">Last run</dt>
+                <dd className="mt-1 text-[13px]">
+                  {result ? formatTimestamp(result.observed_at) : "Not run"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--sentinel-text-secondary)]">Coverage</dt>
+                <dd className="mt-1 text-[13px]">
+                  {result ? coverageLabel(result) : "Awaiting evidence"}
+                </dd>
+              </div>
+            </dl>
+          </ContextPanel>
+        </div>
+      </section>
+
+      {result?.alerts.length ? (
+        <section className="space-y-3">
+          <SectionHeading
+            title="Deterministic alerts"
+            description="Findings are observations and contextual indicators, not token verdicts."
           />
-        )}
-      </div>
-    </Panel>
+          <div className="grid gap-2">
+            {result.alerts.map((alert) => (
+              <article key={alert.alert_id} className="ops-data-surface p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[13px] font-medium text-[var(--sentinel-text)]">
+                      {alert.title}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[var(--sentinel-text-muted)]">
+                      {alert.rule_id} · v{alert.rule_version}
+                    </p>
+                  </div>
+                  <span className={`ops-status ${statusTone.alert}`}>
+                    {alert.severity}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-[var(--sentinel-text-secondary)]">
+                  {alert.description}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <EvidenceNotice title="No automatic verdict">
+        Evidence is not a safety score. Missing, stale or partial evidence
+        remains explicit.
+      </EvidenceNotice>
+    </div>
   );
 }

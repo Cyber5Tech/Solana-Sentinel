@@ -1,9 +1,10 @@
+import type {
+  HistoricalSolanaNetwork,
+  SupportedSolanaNetwork,
+} from "../solana-networks";
+
 export type WatchTargetType = "wallet" | "mint" | "program";
-export type WatchlistNetwork =
-  | "devnet"
-  | "mainnet-beta"
-  | "testnet"
-  | "custom";
+export type WatchlistNetwork = HistoricalSolanaNetwork;
 export type WatchScanStatus = "complete" | "partial" | "failed";
 export type WatchEvidenceCompleteness =
   | "complete"
@@ -127,7 +128,7 @@ export interface WatchlistUpdateInput {
 export interface WatchlistTargetCreateInput {
   address: string;
   target_type: WatchTargetType;
-  network: WatchlistNetwork;
+  network: SupportedSolanaNetwork;
   label?: string;
   description?: string;
 }

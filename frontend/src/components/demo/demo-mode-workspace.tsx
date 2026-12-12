@@ -14,7 +14,13 @@ import {
   WatchlistIcon,
   WatchtowerIcon,
 } from "@/components/dashboard/icons";
-import { EmptyState, Panel } from "@/components/dashboard/panel";
+import {
+  EmptyState,
+  MetricCard,
+  MetricGrid,
+  PageHeader,
+  Panel,
+} from "@/components/dashboard/panel";
 import type {
   AlertDetailResponse,
   DetectionEvaluationRecord,
@@ -24,16 +30,21 @@ import type {
   RuleResult,
 } from "@/lib/api/detection-types";
 import type { DemoSummaryResponse } from "@/lib/api/demo-types";
+import type { HolderAnalysisResponse } from "@/lib/api/holder-analysis-types";
 import type { MintInspectionResponse } from "@/lib/api/mint-inspection-types";
 import type { InvestigationReport } from "@/lib/api/sentinel-types";
-
-const DEMO_MINT = "4rXmMRPR8ywSENLydegCPGKVsBDj7ytETqVSweQats42";
+import {
+  buildDemoActionPayload,
+  createProviderActionLock,
+  describeApiFailure,
+} from "@/lib/demo-contract.mjs";
+import { solanaNetworkLabel } from "@/lib/solana-networks";
 
 const steps = [
   {
     title: "Briefing",
     eyebrow: "0:00–0:30",
-    description: "Meet the Devnet token and the evidence-first workflow.",
+    description: "Meet the Mainnet Beta token and evidence-first workflow.",
   },
   {
     title: "Mint inspection",
@@ -43,7 +54,7 @@ const steps = [
   {
     title: "Watchtower",
     eyebrow: "1:00–1:45",
-    description: "See deterministic rules separate alerts from missing evidence.",
+    description: "Run one collection that also retrieves market context.",
   },
   {
     title: "Alert lifecycle",
@@ -73,14 +84,29 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { Accept: "application/json", ...init?.headers },
     cache: "no-store",
   });
-  const payload = (await response.json()) as T & {
-    detail?: string;
-    error?: string;
-  };
+  let payload: (T & { detail?: string; error?: string }) | null = null;
+  try {
+    payload = (await response.json()) as T & {
+      detail?: string;
+      error?: string;
+    };
+  } catch {
+    if (response.ok) {
+      throw new Error("The backend returned a malformed response.");
+    }
+  }
   if (!response.ok) {
     throw new Error(
-      payload.error ?? payload.detail ?? "Demo request failed.",
+      describeApiFailure({
+        status: response.status,
+        detail: payload?.error ?? payload?.detail,
+        retryAfter: response.headers.get("retry-after"),
+        fallback: "Demo request failed.",
+      }),
     );
+  }
+  if (payload === null) {
+    throw new Error("The backend returned an empty response.");
   }
   return payload;
 }
@@ -152,6 +178,9 @@ export function DemoModeWorkspace() {
   const [mint, setMint] = useState<MintInspectionResponse | null>(null);
   const [mintLoading, setMintLoading] = useState(false);
   const [mintError, setMintError] = useState<string | null>(null);
+  const [holders, setHolders] = useState<HolderAnalysisResponse | null>(null);
+  const [holdersLoading, setHoldersLoading] = useState(false);
+  const [holdersError, setHoldersError] = useState<string | null>(null);
 
   const [evaluation, setEvaluation] =
     useState<DetectionEvaluationRecord | null>(null);
@@ -170,6 +199,15 @@ export function DemoModeWorkspace() {
   const [investigationError, setInvestigationError] = useState<string | null>(
     null,
   );
+  const [providerLock] = useState(createProviderActionLock);
+  const providerBusy =
+    mintLoading || holdersLoading || detectionLoading;
+
+  useEffect(() => {
+    return () => {
+      providerLock.clear();
+    };
+  }, [providerLock]);
 
   async function loadSummary() {
     setSummaryError(null);
@@ -275,15 +313,22 @@ export function DemoModeWorkspace() {
   }
 
   async function inspectMint() {
+    const mintAddress = summary?.token.mint_address;
+    if (!mintAddress) {
+      setMintError("The configured demo mint is not available.");
+      return;
+    }
+    if (!providerLock.tryAcquire("inspect-mint")) return;
     setMintLoading(true);
     setMintError(null);
+    setMint(null);
     try {
       const payload = await fetchJson<MintInspectionResponse>(
         "/api/backend/watchtower/inspect-mint",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mint_address: DEMO_MINT }),
+          body: JSON.stringify(buildDemoActionPayload(mintAddress)),
         },
       );
       setMint(payload);
@@ -293,6 +338,37 @@ export function DemoModeWorkspace() {
       );
     } finally {
       setMintLoading(false);
+      providerLock.release("inspect-mint");
+    }
+  }
+
+  async function analyzeHolders() {
+    const mintAddress = summary?.token.mint_address;
+    if (!mintAddress) {
+      setHoldersError("The configured demo mint is not available.");
+      return;
+    }
+    if (!providerLock.tryAcquire("analyze-holders")) return;
+    setHoldersLoading(true);
+    setHoldersError(null);
+    setHolders(null);
+    try {
+      const payload = await fetchJson<HolderAnalysisResponse>(
+        "/api/backend/watchtower/holders",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(buildDemoActionPayload(mintAddress)),
+        },
+      );
+      setHolders(payload);
+    } catch (error) {
+      setHoldersError(
+        error instanceof Error ? error.message : "Holder analysis failed.",
+      );
+    } finally {
+      setHoldersLoading(false);
+      providerLock.release("analyze-holders");
     }
   }
 
@@ -314,15 +390,22 @@ export function DemoModeWorkspace() {
   }
 
   async function runDetection() {
+    const mintAddress = summary?.token.mint_address;
+    if (!mintAddress) {
+      setDetectionError("The configured demo mint is not available.");
+      return;
+    }
+    if (!providerLock.tryAcquire("run-detection")) return;
     setDetectionLoading(true);
     setDetectionError(null);
+    setDetection(null);
     try {
       const payload = await fetchJson<DetectionResponse>(
         "/api/backend/watchtower/detect",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mint_address: DEMO_MINT }),
+          body: JSON.stringify(buildDemoActionPayload(mintAddress)),
         },
       );
       setDetection(payload);
@@ -342,6 +425,7 @@ export function DemoModeWorkspace() {
       );
     } finally {
       setDetectionLoading(false);
+      providerLock.release("run-detection");
     }
   }
 
@@ -379,9 +463,11 @@ export function DemoModeWorkspace() {
             {summary.token.mint_address}
           </p>
           <p className="mt-2">
-            This is an actual Devnet mint with an active mint authority. All
-            displayed records below come from the local SQLite database or an
-            explicit read-only Solana RPC request.
+            {summary.token.label} on{" "}
+            {solanaNetworkLabel(summary.token.network)}. Displayed records come
+            from the local SQLite database or explicit read-only Solana RPC and
+            CoinGecko requests. Missing evidence is never treated as a clean
+            result.
           </p>
         </DemoCallout>
         <DemoCallout title="What judges will see" tone="cyan">
@@ -397,6 +483,7 @@ export function DemoModeWorkspace() {
   }
 
   function renderMintInspection() {
+    const demoMint = summary?.token.mint_address;
     return (
       <div className="space-y-4">
         <DemoCallout title="What mint inspection answers" tone="cyan">
@@ -404,15 +491,30 @@ export function DemoModeWorkspace() {
           authority can create more supply. A present freeze authority can
           freeze token accounts. Revoked means no authority address remains.
         </DemoCallout>
-        {!mint ? (
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => void inspectMint()}
-            disabled={mintLoading}
+            disabled={!demoMint || providerBusy}
             className="rounded-lg border border-cyan-300/20 bg-cyan-300 px-4 py-2.5 text-xs font-semibold text-slate-950 disabled:cursor-wait disabled:opacity-50"
           >
-            {mintLoading ? "Inspecting Devnet mint…" : "Inspect actual Devnet mint"}
+            {mintLoading
+              ? "Inspecting Mainnet Beta mint..."
+              : mint
+                ? "Refresh mint inspection"
+                : "Inspect Mainnet Beta mint"}
           </button>
+          <button
+            type="button"
+            onClick={() => void analyzeHolders()}
+            disabled={!demoMint || providerBusy}
+            className="rounded-lg border border-white/[0.1] px-4 py-2.5 text-xs font-semibold text-slate-300 disabled:cursor-wait disabled:opacity-50"
+          >
+            {holdersLoading ? "Analyzing holders..." : "Analyze largest holders"}
+          </button>
+        </div>
+        {!demoMint ? (
+          <DemoFailure message="The configured demo mint is unavailable." />
         ) : null}
         {mintError ? <DemoFailure message={mintError} /> : null}
         {mintLoading ? <DemoLoading label="Reading confirmed mint account" /> : null}
@@ -452,14 +554,35 @@ export function DemoModeWorkspace() {
               </dl>
             </DemoCallout>
             <DemoCallout title="Evidence provenance" tone="amber">
-              {mint.source.name} · {mint.source.network} ·{" "}
-              {mint.source.rpc_host} · slot {mint.account.slot} ·{" "}
+              {mint.source.name} -{" "}
+              {solanaNetworkLabel(mint.source.network)} -{" "}
+              {mint.source.rpc_host} - slot {mint.account.slot} -{" "}
               {formatTimestamp(mint.inspected_at)}
             </DemoCallout>
             <p className="text-[10px] leading-5 text-slate-500">
               {mint.supply_note} This observation is not a security verdict.
             </p>
           </>
+        ) : null}
+        {holdersError ? <DemoFailure message={holdersError} /> : null}
+        {holdersLoading ? (
+          <DemoLoading label="Reading RPC-provided largest token accounts" />
+        ) : null}
+        {holders ? (
+          <DemoCallout title="Holder coverage" tone="amber">
+            <p>
+              {holders.coverage.token_accounts_resolved} of{" "}
+              {holders.coverage.token_accounts_returned} largest token accounts
+              resolved across {holders.coverage.unique_owners_resolved} owners.
+              This is partial-by-design and is not a complete holder census.
+            </p>
+            <p className="mt-2">{holders.coverage.coverage_note}</p>
+            <p className="mt-2 text-slate-500">
+              {holders.source.name} -{" "}
+              {solanaNetworkLabel(holders.source.network)} -{" "}
+              {holders.source.rpc_host}
+            </p>
+          </DemoCallout>
         ) : null}
       </div>
     );
@@ -489,7 +612,7 @@ export function DemoModeWorkspace() {
           <button
             type="button"
             onClick={() => void runDetection()}
-            disabled={detectionLoading}
+            disabled={providerBusy}
             className="rounded-lg border border-violet-300/20 bg-violet-300 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-950 disabled:cursor-wait disabled:opacity-50"
           >
             {detectionLoading ? "Evaluating…" : "Run detection now"}
@@ -753,8 +876,8 @@ export function DemoModeWorkspace() {
       },
       {
         title: "Threat Intelligence",
-        label: "External context",
-        body: "Provider claims remain third-party evidence with attribution and live-health status. Provider outage is visible, not hidden.",
+        label: "Historical context",
+        body: "Stored third-party claims remain historical evidence with original attribution. No live token-security provider lookup is active.",
         icon: <IntelligenceIcon className="h-5 w-5" />,
       },
     ];
@@ -825,34 +948,52 @@ export function DemoModeWorkspace() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 xl:px-8">
-      <section className="overflow-hidden rounded-2xl border border-cyan-400/[0.12] bg-[#0a111b]">
-        <div className="flex flex-col gap-5 px-5 py-5 sm:px-7 sm:py-6 xl:flex-row xl:items-end xl:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-cyan-400/15 bg-cyan-400/[0.05] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-cyan-300">
-                Guided hackathon demo
-              </span>
-              <span className="rounded-full border border-rose-400/15 bg-rose-400/[0.04] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-rose-200">
-                Devnet
-              </span>
-            </div>
-            <h2 className="mt-4 text-2xl font-semibold tracking-[-0.025em] text-white sm:text-3xl">
-              Follow one security finding end to end
-            </h2>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
-              Inspect a real Devnet mint, run deterministic rules, review its
-              persistent alert and examine an existing evidence-grounded
-              investigation.
-            </p>
-          </div>
-          <Link
-            href="/"
-            className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 hover:text-white"
-          >
-            Exit demo
-          </Link>
-        </div>
+    <div className="ops-page">
+      <PageHeader
+        title="Guided public demo"
+        description="Explore the evidence workflow with explicit provider capacity limits."
+        actions={
+          <>
+            <Link href="/" className="ops-button">
+              Exit demo
+            </Link>
+            <button
+              type="button"
+              onClick={() => goToStep(activeStep + 1)}
+              disabled={activeStep === steps.length - 1}
+              className="ops-button ops-button-primary"
+            >
+              Continue demo
+            </button>
+          </>
+        }
+      />
+
+      <MetricGrid label="USDC · Mainnet Beta">
+        <MetricCard
+          label="Mint"
+          value={summary?.token.label.includes("USD") ? "USDC" : summary?.token.label ?? "—"}
+          detail="Standard SPL"
+        />
+        <MetricCard
+          label="Steps"
+          value={`${visited.size} / ${steps.length}`}
+          detail="Walkthrough progress"
+        />
+        <MetricCard
+          label="Alerts"
+          value={summary?.counts.alerts ?? "—"}
+          detail="Persistent records"
+        />
+        <MetricCard
+          label="AI credits"
+          value="Explicit action"
+          detail="No automatic investigation"
+        />
+      </MetricGrid>
+
+      <div className="space-y-5">
+      <section className="ops-data-surface">
         <div className="overflow-x-auto border-t border-white/[0.06] bg-[#080d16]/70">
           <ol className="flex min-w-max">
             {steps.map((step, index) => {
@@ -922,7 +1063,7 @@ export function DemoModeWorkspace() {
             Records
           </button>
         }
-        className="mt-5"
+        className="mt-0"
       >
         <div className="p-4 sm:p-5">{renderStep()}</div>
         <div className="flex flex-col gap-3 border-t border-white/[0.07] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -947,7 +1088,8 @@ export function DemoModeWorkspace() {
           </button>
         </div>
       </Panel>
-    </main>
+      </div>
+    </div>
   );
 }
 

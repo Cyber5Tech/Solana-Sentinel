@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from .networks import SupportedSolanaNetwork
+
 
 class ApplicationCapabilities(BaseModel):
     service: str
@@ -10,7 +12,7 @@ class ApplicationCapabilities(BaseModel):
 
 
 class RpcCapabilities(BaseModel):
-    network: Literal["devnet", "mainnet-beta", "testnet", "custom"]
+    network: SupportedSolanaNetwork
     host: str
     timeout_seconds: float
     max_attempts: int

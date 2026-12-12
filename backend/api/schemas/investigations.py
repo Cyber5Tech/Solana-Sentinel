@@ -3,8 +3,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .networks import HistoricalSolanaNetwork
+
 SourceType = Literal["alert", "evaluation"]
-SolanaNetwork = Literal["devnet", "mainnet-beta", "testnet", "custom"]
+SolanaNetwork = HistoricalSolanaNetwork
 InvestigationStatus = Literal["completed"]
 ConfidenceLevel = Literal["low", "medium", "high"]
 

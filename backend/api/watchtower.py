@@ -136,6 +136,11 @@ async def inspect_mint(
     try:
         return await inspector.inspect(payload.mint_address)
     except WatchtowerError as error:
+        headers: dict[str, str] | None = None
+        if isinstance(error, SolanaRpcRateLimitError):
+            retry_after = getattr(error, "retry_after", None)
+            if retry_after is not None:
+                headers = {"Retry-After": str(retry_after)}
         logger.warning(
             "Watchtower mint inspection failed with %s",
             error.code,
@@ -143,6 +148,7 @@ async def inspect_mint(
         raise HTTPException(
             status_code=error.status_code,
             detail=error.message,
+            headers=headers,
         ) from error
 
 

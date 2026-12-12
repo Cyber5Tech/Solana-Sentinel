@@ -10,6 +10,31 @@ proxy routes authenticate the operator session, add the server-only backend
 bearer token and forward approved requests to FastAPI. Provider credentials and
 the backend bearer token must remain on the server.
 
+## Workspace Routes
+
+- `/` - operational overview with live service and recent-activity summaries
+- `/watchtower` - deterministic detection workflow
+- `/onchain-scanner` - CoinGecko Onchain market and pool observations
+- `/mint-inspector` - direct Solana mint/account inspection
+- `/holder-intelligence` - partial holder sample and owner aggregation
+- `/sentinel` - token due diligence and evidence investigation
+- `/alerts` - persistent alert queue, evidence and lifecycle management
+- `/investigations` - immutable Sentinel report history
+- `/threat-intelligence` - historical provider-attributed intelligence
+- `/watchlists` - persistent watchlists and monitoring controls
+- `/settings` - sanitized runtime capability review
+- `/demo` - guided public workflow
+
+The four Watchtower analysis routes share the last valid mint entered in the
+browser session. A mint can also be supplied with `?mint=<address>`. Opening an
+alert detail uses `?alert_id=<id>`, a detection source uses
+`?evaluation_id=<id>`, and a prior report uses `?investigation_id=<id>`.
+
+Solana Mainnet Beta is the only supported runtime network. The frontend does not
+offer network switching, submits `mainnet-beta` for active due-diligence
+requests and labels legacy Devnet, Testnet or custom records as unsupported
+historical data.
+
 ## Prerequisites
 
 - Node.js 20.9 or newer
@@ -95,6 +120,15 @@ visitors. The Next.js proxy still adds the server-only backend token and signs
 the Railway-provided client IP before forwarding an allowlisted demo request.
 Settings and Watchlists remain operator-only, and anonymous provider/AI traffic
 uses stricter backend limits.
+
+The guided demo uses Mainnet Beta USDC mint
+`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`. Its mint inspection, holder
+analysis and Watchtower detection actions submit that same mint to the
+corresponding Next.js proxy bodies. Detection retrieves CoinGecko market context
+internally, avoiding a redundant fourth provider action. One shared provider
+lock disables all three actions while any request is in progress, and
+rate-limit errors distinguish public-demo capacity limits from upstream
+provider limits.
 
 The current backend session registry, rate limiter and SQLite architecture
 require one backend process and one backend instance. Do not deploy multiple

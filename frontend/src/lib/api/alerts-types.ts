@@ -3,6 +3,7 @@ import type {
   DetectionResponse,
   RuleResult,
 } from "./detection-types";
+import type { HistoricalSolanaNetwork } from "../solana-networks";
 
 export type AlertStatus =
   | "NEW"
@@ -11,7 +12,7 @@ export type AlertStatus =
   | "RESOLVED";
 
 export type AlertSeverity = "critical" | "high" | "medium" | "low" | "info";
-export type SolanaNetwork = "devnet" | "mainnet-beta" | "testnet" | "custom";
+export type SolanaNetwork = HistoricalSolanaNetwork;
 export type EvidenceCompleteness = "complete" | "partial" | "unavailable";
 
 export interface AlertRecord {

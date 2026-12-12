@@ -13,8 +13,8 @@ from api.schemas.demo import (
 )
 from storage.database import SQLiteDatabase
 
-DEMO_MINT = "4rXmMRPR8ywSENLydegCPGKVsBDj7ytETqVSweQats42"
-DEMO_NETWORK = "devnet"
+DEMO_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+DEMO_NETWORK = "mainnet-beta"
 
 
 class DemoSummaryService:
@@ -64,8 +64,8 @@ class DemoSummaryService:
             generated_at=datetime.now(timezone.utc),
             token=DemoTokenSummary(
                 mint_address=DEMO_MINT,
-                network="devnet",
-                label="Solana Sentinel Devnet demo mint",
+                network=DEMO_NETWORK,
+                label="USD Coin (Mainnet Beta public demo token)",
             ),
             counts=DemoSummaryCounts(
                 alerts=alert_count,

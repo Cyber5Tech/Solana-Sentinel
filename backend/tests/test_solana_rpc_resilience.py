@@ -22,7 +22,7 @@ from watchtower.mint_inspector import SolanaMintInspector
 from watchtower.solana_rpc import post_solana_rpc
 
 SECRET = "never-print-this-alchemy-key"
-RPC_URL = f"https://solana-devnet.g.alchemy.com/v2/{SECRET}"
+RPC_URL = f"https://solana-mainnet.g.alchemy.com/v2/{SECRET}"
 MINT = "So11111111111111111111111111111111111111112"
 
 
@@ -38,7 +38,7 @@ class CaptureHandler(logging.Handler):
 def settings(**overrides) -> Settings:
     values = {
         "_env_file": None,
-        "solana_network": "devnet",
+        "solana_network": "mainnet-beta",
         "solana_rpc_url": RPC_URL,
         "solana_rpc_timeout_seconds": 30,
         "holder_analysis_timeout_seconds": 100,

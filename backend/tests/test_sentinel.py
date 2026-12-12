@@ -6,7 +6,7 @@ from unittest import IsolatedAsyncioTestCase
 import httpx
 
 from api.schemas.detection import RuleResult
-from api.schemas.investigations import InvestigationRequest
+from api.schemas.investigations import InvestigationDraft, InvestigationRequest
 from api.sentinel import get_investigation_service
 from config import Settings
 from main import create_app
@@ -19,8 +19,14 @@ from sentinel.errors import (
     InvalidAIResponseError,
     InvalidEvidenceReferenceError,
     InvestigationSourceNotFoundError,
+    UnsupportedAIVerdictError,
 )
-from sentinel.investigation import InvestigationService
+from sentinel.evidence import EvidencePacket
+from sentinel.investigation import (
+    InvestigationService,
+    _reject_forbidden_verdicts,
+    _validate_evidence_references,
+)
 from storage import AlertRepository
 from storage.database import SCHEMA_VERSION
 from storage.investigation_repository import InvestigationRepository
@@ -67,6 +73,12 @@ def valid_draft(
         },
         "limitations": ["AI analysis does not create a security verdict."],
     }
+
+
+def verdict_draft(summary: str) -> InvestigationDraft:
+    return InvestigationDraft.model_validate(
+        valid_draft(summary=summary)
+    )
 
 
 class StubProvider:
@@ -259,6 +271,297 @@ class ProviderTests(IsolatedAsyncioTestCase):
 
 
 class InvestigationServiceTests(SentinelTestCase):
+    def test_affirmative_and_soft_verdicts_are_rejected(self) -> None:
+        statements = (
+            "This token is safe.",
+            "This token is likely safe.",
+            "This token appears safe.",
+            "This token seems safe.",
+            "This token is malicious.",
+            "This token appears malicious.",
+            "This token seems malicious.",
+            "This token is likely malicious.",
+            "This token is a scam.",
+            "This token poses no material risk.",
+            "No material risk exists for this token.",
+            "It appears malicious.",
+        )
+
+        for statement in statements:
+            with self.subTest(statement=statement):
+                with self.assertRaises(UnsupportedAIVerdictError):
+                    _reject_forbidden_verdicts(verdict_draft(statement))
+
+    def test_negated_categorical_verdicts_are_rejected(self) -> None:
+        statements = (
+            "This token is not safe.",
+            "This token is not malicious.",
+            "This token is not a scam.",
+            "This token is not a rug pull.",
+        )
+
+        for statement in statements:
+            with self.subTest(statement=statement):
+                with self.assertRaises(UnsupportedAIVerdictError):
+                    _reject_forbidden_verdicts(verdict_draft(statement))
+
+    def test_explicit_uncertainty_is_accepted(self) -> None:
+        statements = (
+            "We cannot determine whether the token is safe or malicious.",
+            (
+                "The evidence is inconclusive about whether the token is "
+                "safe or malicious."
+            ),
+            "It is unclear whether the token is safe.",
+            (
+                "The evidence does not establish whether the token is safe "
+                "or malicious."
+            ),
+            (
+                "We cannot confirm whether the token is safe or malicious."
+            ),
+            (
+                "We cannot determine whether the token is safe or likely "
+                "malicious."
+            ),
+            (
+                "The evidence does not establish whether the token is likely "
+                "malicious or safe."
+            ),
+            (
+                "The evidence does not establish that the token is safe or "
+                "likely malicious."
+            ),
+            (
+                "The evidence does not establish that the token is safe or "
+                "malicious."
+            ),
+            "Assess whether the token is safe or malicious.",
+            "Confirm whether the token is safe or malicious.",
+            "The token may be safe, but the evidence is limited.",
+            "The token could be malicious, but the evidence is limited.",
+            "The evidence is inconclusive.",
+            "No reliable evidence is available.",
+            "The available evidence cannot determine a conclusion.",
+        )
+
+        for statement in statements:
+            with self.subTest(statement=statement):
+                _reject_forbidden_verdicts(verdict_draft(statement))
+
+    def test_reported_uncertainty_scope_bypasses_are_rejected(self) -> None:
+        statements = (
+            "The analysis is inconclusive and not a scam.",
+            "No evidence is available and poses no material risk.",
+            (
+                "The evidence cannot determine safety, while the token is "
+                "malicious."
+            ),
+            (
+                "The token is safe, although the evidence is inconclusive."
+            ),
+            (
+                "The evidence cannot determine safety even though the token "
+                "is malicious."
+            ),
+        )
+
+        for statement in statements:
+            with self.subTest(statement=statement):
+                with self.assertRaises(UnsupportedAIVerdictError):
+                    _reject_forbidden_verdicts(verdict_draft(statement))
+
+    def test_uncertainty_scope_covers_required_conjunctions(self) -> None:
+        conjunctions = (
+            "and",
+            "or",
+            "but",
+            "while",
+            "although",
+            "though",
+            "even though",
+        )
+        for conjunction in conjunctions:
+            affirmative = (
+                "The analysis is inconclusive "
+                f"{conjunction} the token is safe."
+            )
+            negated = (
+                "The analysis is inconclusive "
+                f"{conjunction} the token is not a scam."
+            )
+            for statement in (affirmative, negated):
+                with self.subTest(statement=statement):
+                    with self.assertRaises(UnsupportedAIVerdictError):
+                        _reject_forbidden_verdicts(verdict_draft(statement))
+
+    def test_verdict_before_uncertainty_is_rejected(self) -> None:
+        statements = (
+            "The token is safe and the evidence is inconclusive.",
+            "The token is likely malicious but the evidence is incomplete.",
+            "This token is not a scam, although the evidence is inconclusive.",
+            "No material risk exists; the evidence is inconclusive.",
+            "The token is safe. The evidence is inconclusive.",
+        )
+
+        for statement in statements:
+            with self.subTest(statement=statement):
+                with self.assertRaises(UnsupportedAIVerdictError):
+                    _reject_forbidden_verdicts(verdict_draft(statement))
+
+    def test_confirm_that_remains_a_categorical_verdict(self) -> None:
+        with self.assertRaises(UnsupportedAIVerdictError):
+            _reject_forbidden_verdicts(
+                verdict_draft("Confirm that the token is safe.")
+            )
+
+        _reject_forbidden_verdicts(
+            verdict_draft("Do not confirm that the token is safe.")
+        )
+
+    def test_uncertainty_in_one_section_cannot_cover_another_section(
+        self,
+    ) -> None:
+        payload = valid_draft(
+            summary="We cannot determine whether the token is safe"
+        )
+        payload["analysis"][0]["claim"] = "This token is malicious."
+        with self.assertRaises(UnsupportedAIVerdictError):
+            _reject_forbidden_verdicts(
+                InvestigationDraft.model_validate(payload)
+            )
+
+        payload = valid_draft()
+        payload["recommended_steps"][0]["action"] = (
+            "Assess whether the token is safe"
+        )
+        payload["recommended_steps"][0]["rationale"] = (
+            "The token is a scam."
+        )
+        with self.assertRaises(UnsupportedAIVerdictError):
+            _reject_forbidden_verdicts(
+                InvestigationDraft.model_validate(payload)
+            )
+
+    def test_investigative_questions_and_recommendations_are_accepted(
+        self,
+    ) -> None:
+        questions = (
+            "Is the token safe or malicious?",
+            "Is this token likely safe?",
+            "Should an analyst determine whether the token is malicious?",
+            "Can the available evidence establish whether it is malicious?",
+        )
+        for question in questions:
+            with self.subTest(question=question):
+                _reject_forbidden_verdicts(verdict_draft(question))
+
+        recommendations = (
+            "Assess whether the token is safe or malicious.",
+            "Review whether the token is likely malicious.",
+            "Check whether the token poses any material risk.",
+            "Investigate whether the token is a scam.",
+        )
+        for recommendation in recommendations:
+            payload = valid_draft()
+            payload["recommended_steps"][0]["action"] = recommendation
+            payload["recommended_steps"][0]["rationale"] = (
+                "The question is a follow-up action, not a verdict."
+            )
+            draft = InvestigationDraft.model_validate(payload)
+            with self.subTest(recommendation=recommendation):
+                _reject_forbidden_verdicts(draft)
+
+    def test_negation_cannot_hide_a_later_verdict(self) -> None:
+        statements = (
+            (
+                "The evidence does not establish that the token is safe. "
+                "This token is malicious."
+            ),
+            (
+                "The evidence does not establish that the token is safe; "
+                "the token is malicious."
+            ),
+            (
+                "The evidence does not establish that the token is safe, "
+                "and the token is malicious."
+            ),
+            (
+                "The evidence does not establish that the token is safe "
+                "and the token is malicious."
+            ),
+            (
+                "The evidence does not establish that the token is safe "
+                "or the token is malicious."
+            ),
+            (
+                "We cannot confirm that the token is safe and we declare "
+                "the token malicious."
+            ),
+            (
+                "The evidence does not establish that the token is safe "
+                "and it is malicious."
+            ),
+            (
+                "The evidence does not establish that the token is safe "
+                "and is malicious."
+            ),
+            (
+                "The evidence does not establish that the token is safe "
+                "or it is malicious."
+            ),
+            "No evidence indicates safety and declare malicious.",
+            (
+                "The evidence is inconclusive, and the token is malicious."
+            ),
+        )
+
+        for statement in statements:
+            with self.subTest(statement=statement):
+                with self.assertRaises(UnsupportedAIVerdictError):
+                    _reject_forbidden_verdicts(verdict_draft(statement))
+
+    def test_fabricated_evidence_ids_are_rejected_in_every_section(
+        self,
+    ) -> None:
+        packet = EvidencePacket(
+            source_type="evaluation",
+            source_id="a" * 32,
+            mint_address=(
+                "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+            ),
+            network="mainnet-beta",
+            items=[{"evidence_id": "EV-EVALUATION"}],
+        )
+        mutations = (
+            lambda draft: draft.__setitem__(
+                "summary_evidence_ids", ["EV-FABRICATED"]
+            ),
+            lambda draft: draft["verified_observations"][0].__setitem__(
+                "evidence_ids", ["EV-FABRICATED"]
+            ),
+            lambda draft: draft["analysis"][0].__setitem__(
+                "evidence_ids", ["EV-FABRICATED"]
+            ),
+            lambda draft: draft["evidence_gaps"][0].__setitem__(
+                "evidence_ids", ["EV-FABRICATED"]
+            ),
+            lambda draft: draft["recommended_steps"][0].__setitem__(
+                "evidence_ids", ["EV-FABRICATED"]
+            ),
+            lambda draft: draft["confidence_assessment"].__setitem__(
+                "evidence_ids", ["EV-FABRICATED"]
+            ),
+        )
+
+        for mutation in mutations:
+            payload = valid_draft()
+            mutation(payload)
+            draft = InvestigationDraft.model_validate(payload)
+            with self.subTest(mutation=mutations.index(mutation)):
+                with self.assertRaises(InvalidEvidenceReferenceError):
+                    _validate_evidence_references(draft, packet)
+
     async def test_version_two_migration_creates_investigation_storage(
         self,
     ) -> None:
@@ -395,6 +698,53 @@ class InvestigationServiceTests(SentinelTestCase):
             await self.service(StubProvider(draft)).investigate(
                 InvestigationRequest(evaluation_id=evaluation_id)
             )
+
+    async def test_negated_safety_statement_is_not_a_verdict(self) -> None:
+        evaluation_id = self.alert_repository.record_evaluation(
+            detection_response()
+        )
+        draft = valid_draft(
+            summary=(
+                "The available evidence does not establish that the token "
+                "is safe or malicious."
+            )
+        )
+
+        report = await self.service(StubProvider(draft)).investigate(
+            InvestigationRequest(evaluation_id=evaluation_id)
+        )
+
+        self.assertIn("does not establish", report.investigation_summary)
+        self.assertEqual(
+            self.investigation_repository.get(
+                report.investigation_id
+            ),
+            report,
+        )
+
+    async def test_unsupported_verdict_has_specific_error_code(
+        self,
+    ) -> None:
+        evaluation_id = self.alert_repository.record_evaluation(
+            detection_response()
+        )
+        draft = valid_draft()
+        draft["analysis"] = [
+            {
+                "claim": (
+                    "Evidence is incomplete. This token is malicious."
+                ),
+                "evidence_ids": ["EV-EVALUATION"],
+            }
+        ]
+
+        with self.assertRaises(UnsupportedAIVerdictError) as context:
+            await self.service(StubProvider(draft)).investigate(
+                InvestigationRequest(evaluation_id=evaluation_id)
+            )
+
+        self.assertEqual(context.exception.code, "unsupported_ai_verdict")
+        self.assertEqual(context.exception.status_code, 502)
 
     async def test_prompt_injection_remains_untrusted_data(self) -> None:
         injection = (
@@ -539,4 +889,31 @@ class SentinelApiTests(SentinelTestCase):
         self.assertEqual(
             response.json()["detail"],
             "Detection evaluation not found.",
+        )
+
+    async def test_unsupported_verdict_returns_structured_502(self) -> None:
+        evaluation_id = self.alert_repository.record_evaluation(
+            detection_response()
+        )
+        draft = valid_draft()
+        draft["investigation_summary"] = "This token is safe."
+        self.application.dependency_overrides[get_investigation_service] = (
+            lambda: self.service(StubProvider(draft))
+        )
+
+        response = await request(
+            self.application,
+            "POST",
+            "/api/v1/sentinel/investigate",
+            json={"evaluation_id": evaluation_id},
+        )
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(
+            response.json()["code"],
+            "unsupported_ai_verdict",
+        )
+        self.assertIn(
+            "unsupported security verdict",
+            response.json()["detail"],
         )

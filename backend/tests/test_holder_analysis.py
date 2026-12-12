@@ -121,8 +121,8 @@ async def test_client(
     settings = Settings(
         _env_file=None,
         log_level="CRITICAL",
-        solana_network="devnet",
-        solana_rpc_url="https://api.devnet.solana.com",
+        solana_network="mainnet-beta",
+        solana_rpc_url="https://api.mainnet-beta.solana.com",
         solana_rpc_timeout_seconds=5,
     )
     upstream_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -333,8 +333,8 @@ class HolderAnalysisTests(IsolatedAsyncioTestCase):
                     supply_note="Supply unavailable.",
                     extensions=[],
                     source=MintInspectionSource(
-                        network="devnet",
-                        rpc_host="api.devnet.solana.com",
+                        network="mainnet-beta",
+                        rpc_host="api.mainnet-beta.solana.com",
                     ),
                     inspected_at=datetime.now(timezone.utc),
                 )

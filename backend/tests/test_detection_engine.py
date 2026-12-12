@@ -13,8 +13,10 @@ MINT = "So11111111111111111111111111111111111111112"
 def settings() -> Settings:
     return Settings(
         _env_file=None,
-        solana_network="devnet",
-        solana_rpc_url="https://solana-devnet.g.alchemy.com/v2/example-only",
+        solana_network="mainnet-beta",
+        solana_rpc_url=(
+            "https://solana-mainnet.g.alchemy.com/v2/example-only"
+        ),
         holder_analysis_timeout_seconds=100,
     )
 

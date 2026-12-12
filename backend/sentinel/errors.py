@@ -54,6 +54,10 @@ class InvalidAIResponseError(SentinelError):
     status_code = 502
 
 
+class UnsupportedAIVerdictError(InvalidAIResponseError):
+    code = "unsupported_ai_verdict"
+
+
 class InvalidEvidenceReferenceError(InvalidAIResponseError):
     code = "invalid_evidence_reference"
 

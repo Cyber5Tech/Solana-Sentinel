@@ -182,6 +182,9 @@ class SecurityConfigTests(TestCase):
         self.assertFalse(
             _is_public_demo_route("POST", "/api/v1/watchlists")
         )
+        self.assertFalse(
+            _is_public_demo_route("POST", "/api/v1/watchtower/scan")
+        )
 
 
 class BackendAuthenticationTests(IsolatedAsyncioTestCase):
@@ -313,6 +316,11 @@ class BackendAuthenticationTests(IsolatedAsyncioTestCase):
         second = await self.client.get("/api/v1/system/capabilities", headers=headers)
         self.assertEqual(first.status_code, 200)
         self.assertEqual(second.status_code, 429)
+        self.assertEqual(
+            second.json()["code"],
+            "application_rate_limited",
+        )
+        self.assertIn("retry-after", second.headers)
 
     async def test_oversized_request_body_is_rejected(self) -> None:
         body = b'{"payload":"' + b"x" * 20_000 + b'"}'
@@ -434,6 +442,7 @@ class PublicDemoTests(IsolatedAsyncioTestCase):
             ("GET", "/api/v1/watchlists/monitor"),
             ("PATCH", "/api/v1/watchlists/monitor"),
             ("PATCH", f"/api/v1/watchtower/alerts/{'a' * 32}/status"),
+            ("POST", "/api/v1/watchtower/scan"),
         )
         for method, path in paths:
             response = await self.client.request(
@@ -466,6 +475,44 @@ class PublicDemoTests(IsolatedAsyncioTestCase):
         )
         self.assertEqual(first.status_code, 422)
         self.assertEqual(second.status_code, 429)
+        self.assertEqual(
+            second.json()["code"],
+            "application_rate_limited",
+        )
+
+    async def test_guided_demo_three_provider_actions_fit_default_budget(
+        self,
+    ) -> None:
+        self.settings.public_demo_rate_limit_provider_per_minute = 3
+        headers = {
+            **public_demo_headers(),
+            "Content-Type": "application/json",
+        }
+        guided_paths = (
+            "/api/v1/watchtower/inspect-mint",
+            "/api/v1/watchtower/holders",
+            "/api/v1/watchtower/detect",
+        )
+
+        for path in guided_paths:
+            response = await self.client.post(
+                path,
+                headers=headers,
+                json={},
+            )
+            self.assertEqual(response.status_code, 422)
+
+        over_budget = await self.client.post(
+            "/api/v1/watchtower/detect",
+            headers=headers,
+            json={},
+        )
+        self.assertEqual(over_budget.status_code, 429)
+        self.assertEqual(
+            over_budget.json()["code"],
+            "application_rate_limited",
+        )
+        self.assertIn("retry-after", over_budget.headers)
 
     async def test_public_demo_ai_rate_limit_and_body_limit(self) -> None:
         self.settings.public_demo_rate_limit_ai_per_hour = 1

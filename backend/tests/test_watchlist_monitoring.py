@@ -62,8 +62,10 @@ class WatchlistMonitoringTests(IsolatedAsyncioTestCase):
         )
         self.settings = Settings(
             _env_file=None,
-            solana_network="devnet",
-            solana_rpc_url="https://solana-devnet.g.alchemy.com/v2/test",
+            solana_network="mainnet-beta",
+            solana_rpc_url=(
+                "https://solana-mainnet.g.alchemy.com/v2/test"
+            ),
             solana_rpc_timeout_seconds=1,
             solana_rpc_max_attempts=1,
             solana_rpc_retry_max_seconds=0.5,
@@ -103,7 +105,7 @@ class WatchlistMonitoringTests(IsolatedAsyncioTestCase):
         address: str = WALLET,
         *,
         active: bool = True,
-        network: str = "devnet",
+        network: str = "mainnet-beta",
     ):
         target = self.repository.add_target(
             self.watchlist_id,
@@ -141,7 +143,7 @@ class WatchlistMonitoringTests(IsolatedAsyncioTestCase):
         stopped = self.monitor.response().health
         self.assertFalse(stopped.scheduler_started)
 
-    async def test_polling_only_due_active_devnet_targets(self) -> None:
+    async def test_polling_only_due_active_mainnet_targets(self) -> None:
         old_target = self.add_target()
         recent_target = self.add_target(
             address="vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg"
@@ -149,10 +151,6 @@ class WatchlistMonitoringTests(IsolatedAsyncioTestCase):
         paused_target = self.add_target(
             address="TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
             active=False,
-        )
-        mainnet_target = self.add_target(
-            address="BPFLoaderUpgradeab1e11111111111111111111111",
-            network="mainnet-beta",
         )
         old_scan, _ = self.repository.record_scan(
             old_target.id,
@@ -184,11 +182,9 @@ class WatchlistMonitoringTests(IsolatedAsyncioTestCase):
 
         self.assertEqual(self.scanner.targets, [old_target.id])
         self.assertNotIn(paused_target.id, self.scanner.targets)
-        self.assertNotIn(mainnet_target.id, self.scanner.targets)
         detail = self.service.get_watchlist(self.watchlist_id)
         states = {target.id: target.monitoring_state for target in detail.targets}
         self.assertEqual(states[paused_target.id], "paused")
-        self.assertEqual(states[mainnet_target.id], "network_mismatch")
 
     async def test_overlapping_manual_and_scheduled_scan_is_prevented(
         self,

@@ -2,7 +2,7 @@ export interface DemoSummaryResponse {
   generated_at: string;
   token: {
     mint_address: string;
-    network: "devnet";
+    network: "mainnet-beta";
     label: string;
   };
   counts: {

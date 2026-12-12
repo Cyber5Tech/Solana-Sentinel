@@ -3,6 +3,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from .networks import SupportedSolanaNetwork
+
 
 class DemoAlertSummary(BaseModel):
     alert_id: str
@@ -57,7 +59,7 @@ class DemoWatchlistTargetSummary(BaseModel):
 
 class DemoTokenSummary(BaseModel):
     mint_address: str
-    network: Literal["devnet"]
+    network: SupportedSolanaNetwork
     label: str
 
 
