@@ -134,6 +134,21 @@ test("public demo disables standalone market scanning in the UI", () => {
   assert.match(source, /Detection performs market/);
 });
 
+test("market reserve labels distinguish aggregate and combined pool reserves", () => {
+  const source = readFileSync(
+    new URL(
+      "../src/components/watchtower/token-scanner.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.match(source, /Aggregate requested-token reserve/);
+  assert.match(source, /Top pool total reserve \(base \+ quote\)/);
+  assert.doesNotMatch(source, />Pool reserve</);
+  assert.doesNotMatch(source, /"Top-pool reserve"/);
+});
+
 test("token-scan proxy timeout covers two maximum backend calls", () => {
   const source = readFileSync(
     new URL("../src/lib/api/watchtower.ts", import.meta.url),

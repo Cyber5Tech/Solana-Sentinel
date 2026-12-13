@@ -328,7 +328,7 @@ export function TokenScanner() {
                 <dd className="mt-1 text-[13px]">{topPool?.name ?? "Not available"}</dd>
               </div>
               <div>
-                <dt className="text-xs text-[var(--sentinel-text-secondary)]">Pool reserve</dt>
+                <dt className="text-xs text-[var(--sentinel-text-secondary)]">Top pool total reserve (base + quote)</dt>
                 <dd className="mt-1 text-[13px]">{formatUsd(topPool?.reserve_in_usd ?? null)}</dd>
               </div>
               <div>
@@ -354,7 +354,7 @@ export function TokenScanner() {
               ["FDV", formatUsd(result.market.fdv_usd)],
               ["Normalized supply", formatNumber(result.market.normalized_total_supply)],
               ["Volume/liquidity", turnover(result)],
-              ["Top-pool reserve", formatUsd(topPool?.reserve_in_usd ?? null)],
+              ["Top pool total reserve (base + quote)", formatUsd(topPool?.reserve_in_usd ?? null)],
               ["Last trade", formatTimestamp(result.trading_activity.last_trade_at)],
               ["Pools returned", String(result.top_pools.length)],
               ["Unavailable fields", String(result.unavailable_fields.length)],
