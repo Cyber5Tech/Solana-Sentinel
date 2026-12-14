@@ -1,19 +1,119 @@
 # Solana Sentinel
 
-Solana Sentinel is a development-stage blockchain threat intelligence platform for monitoring Solana activity and investigating suspicious signals with transparent, evidence-based analysis.
+**WHERE SOC MEETS BLOCKCHAIN.**
 
-The platform is organized around two major engines:
+Solana Sentinel is a Solana Mainnet Beta-only, read-only security intelligence
+platform that applies Security Operations Centre principles to on-chain
+evidence. It separates what was observed on-chain from deterministic rule
+outcomes, supplementary market context and AI-assisted interpretation.
 
-- **Watchtower** monitors on-chain activity and detects anomalies.
-- **Sentinel** investigates alerts and produces attributable findings.
+The platform is organized around two major engines and a supporting evidence
+pipeline:
 
-The current repository provides a versioned FastAPI health API, CoinGecko and Solana Watchtower intelligence, deterministic detection rules, persistent alert lifecycle management, persistent address watchlists, and an evidence-grounded DeepSeek investigation workflow.
+- **Watchtower** collects read-only mint, authority, holder-sample and market
+  evidence.
+- **Deterministic Detection** evaluates versioned rules against that evidence
+  and records explicit clear, alert or insufficient-data outcomes.
+- **Sentinel** builds bounded evidence packets and uses DeepSeek only to produce
+  citation-validated, evidence-grounded analysis. It does not issue automatic
+  safe or malicious verdicts.
+
+The repository provides a Next.js interface, a private FastAPI backend, SQLite
+persistence for alerts, evaluations, watchlists and investigation history,
+CoinGecko and GeckoTerminal-attributed market context, and a controlled public
+demo mode.
+
+## Live Demo
+
+**Try Solana Sentinel:** <https://frontend-public-demo.up.railway.app/>
+
+The public demo is a read-only Mainnet Beta experience. Visitors can inspect a
+mint, request a partial holder sample and run deterministic detection without
+connecting a wallet, signing a message, submitting a transaction or exposing
+the operator access key. Sentinel investigation reports can be reviewed from
+stored evidence without starting an AI request automatically.
+
+The live demo is rate-limited and does not expose operator-only configuration,
+watchlist management, monitoring controls or alert lifecycle mutations.
+
+## Product Screenshots
+
+### Overview dashboard
+
+![Solana Sentinel overview dashboard showing Mainnet Beta system posture, persistent alerts and evaluation context](./docs/media/dashboard.png)
+
+*Operational overview with sanitized provider configuration, recent alerts and
+explicit separation between configured services and verified health.*
+
+### Watchtower detection
+
+![Solana Sentinel Watchtower showing deterministic rule outcomes for the Mainnet Beta USDC mint](./docs/media/watchtower.png)
+
+*A read-only USDC detection run showing complete, partial and insufficient-data
+evidence alongside deterministic rule outcomes. Findings are observations, not
+token verdicts.*
+
+### Sentinel investigation
+
+![Solana Sentinel showing a stored, citation-bound USDC due-diligence report with coverage limitations](./docs/media/sentinel-investigation.png)
+
+*A stored Sentinel due-diligence report. The report labels partial coverage,
+confidence, evidence references and limitations instead of producing an
+automatic safe or malicious verdict.*
+
+## Quick Start: Try Your First Scan
+
+The guided walkthrough uses the official Solana Mainnet USDC mint:
+
+```text
+EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
+```
+
+1. Open the [live public demo](https://frontend-public-demo.up.railway.app/demo).
+   The walkthrough is preconfigured with the USDC mint above.
+2. On **Mint inspection**, select **Inspect Mainnet Beta mint** to read the mint
+   account, token program, decimals, supply and mint/freeze authority state.
+   **Analyze largest holders** returns the RPC-provided largest-account sample;
+   this is deliberately partial and is not a complete holder census.
+3. On **Watchtower**, select **Run detection now** to collect current evidence
+   and evaluate the versioned deterministic rules. Detection performs its
+   CoinGecko market scan internally.
+4. Review the resulting clear, alert and insufficient-data outcomes. A stored
+   result can be reopened with **Load stored result** without making another
+   provider request.
+5. Continue to **Sentinel** to review stored investigation references. Starting
+   a due-diligence run is an explicit action and consumes the public-demo AI
+   allowance.
+
+No wallet connection is requested. Solana Sentinel cannot sign messages, submit
+transactions, execute trades or perform automated incident response.
+
+## Demo Video
+
+> **Public demo video placeholder**
+>
+> A verified public video URL will be linked here after the hosted walkthrough
+> is published. No unverified video URL is embedded in this README.
 
 ## Architecture
 
+![Solana Sentinel architecture diagram showing read-only Solana RPC evidence, CoinGecko market context, deterministic detection, SQLite persistence, Sentinel validation and DeepSeek interpretation](./docs/media/architecture.png)
+
+Solana Mainnet Beta state is read through a server-side Solana RPC/Alchemy
+configuration. Watchtower normalizes mint, authority, holder-sample and market
+observations into attributable security evidence. The deterministic Detection
+Engine evaluates versioned rules over on-chain and supplementary CoinGecko
+market evidence, then stores evaluations and alerts in SQLite.
+
+Sentinel builds a bounded evidence packet from stored and normalized evidence
+before calling DeepSeek. The model receives no direct chain or market tool
+access, must cite supplied evidence IDs, and is constrained to a closed response
+schema. AI-generated analysis remains separate from verified observations and
+deterministic findings.
+
 | Area | Technology | Responsibility |
 | --- | --- | --- |
-| `frontend/` | Next.js, TypeScript, Tailwind CSS | Operator-facing threat intelligence interface |
+| `frontend/` | Next.js, TypeScript, Tailwind CSS | Operator workspace, public-demo interface and server-side API proxies |
 | `backend/` | Python, FastAPI | API and application services |
 | `backend/watchtower/` | Python | Token, holder, and mint evidence collection |
 | `backend/watchlists/` | Python | Persistent monitoring management and on-demand scan orchestration |
@@ -25,7 +125,11 @@ The current repository provides a versioned FastAPI health API, CoinGecko and So
 | `backend/demo/` | Python | Read-only guided demo aggregation |
 | `backend/api/` | Python | API endpoints and request models |
 
-The maintained backend packages provide the current Watchtower, detection, storage, external-intelligence, security and Sentinel service paths.
+The maintained backend packages provide the current Watchtower, detection,
+storage, external-intelligence, security and Sentinel service paths. The
+frontend and backend deploy separately: the Next.js server authenticates to the
+private FastAPI service, while browser clients never receive backend,
+CoinGecko, Solana RPC or DeepSeek credentials.
 
 ## Repository Layout
 
@@ -58,6 +162,12 @@ Solana-Sentinel/
 |   |-- .gitignore
 |   |-- package.json
 |   `-- package-lock.json
+|-- docs/
+|   `-- media/
+|       |-- architecture.png
+|       |-- dashboard.png
+|       |-- sentinel-investigation.png
+|       `-- watchtower.png
 |-- .agents/
 |-- .gitignore
 |-- AGENTS.md
