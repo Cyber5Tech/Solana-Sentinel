@@ -2,10 +2,8 @@
 
 **WHERE SOC MEETS BLOCKCHAIN.**
 
-Solana Sentinel is a Solana Mainnet Beta-only, read-only security intelligence
-platform that applies Security Operations Centre principles to on-chain
-evidence. It separates what was observed on-chain from deterministic rule
-outcomes, supplementary market context and AI-assisted interpretation.
+Solana Sentinel is a Solana Mainnet Beta-only, security intelligence
+platform that applies Security Operations Centre principles to on-chain evidence. It separates what was observed on-chain from deterministic rule outcomes, supplementary market context and AI-assisted interpretation.
 
 The platform is organized around two major engines and a supporting evidence
 pipeline:
