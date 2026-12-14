@@ -88,13 +88,6 @@ EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
 No wallet connection is requested. Solana Sentinel cannot sign messages, submit
 transactions, execute trades or perform automated incident response.
 
-## Demo Video
-
-> **Public demo video placeholder**
->
-> A verified public video URL will be linked here after the hosted walkthrough
-> is published. No unverified video URL is embedded in this README.
-
 ## Architecture
 
 ![Solana Sentinel architecture diagram showing read-only Solana RPC evidence, CoinGecko market context, deterministic detection, SQLite persistence, Sentinel validation and DeepSeek interpretation](./docs/media/architecture.png)
